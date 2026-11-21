@@ -3264,36 +3264,15 @@ macro_rules! __tracing_log {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_log_enabled {
-    ($lvl:expr, $e:expr;) => {};
     ($lvl:expr, $if_log:block) => {};
 }
 
-#[cfg(all(feature = "log", not(feature = "log-always")))]
+#[cfg(feature = "log")]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! if_log_enabled {
-    ($lvl:expr, $e:expr;) => {
-        $crate::if_log_enabled! { $lvl, $e }
-    };
     ($lvl:expr, $if_log:block) => {
-        if $crate::level_to_log!($lvl) <= $crate::log::STATIC_MAX_LEVEL
-            && !$crate::dispatcher::has_been_set()
-        {
-            $if_log
-        }
-    };
-}
-
-#[cfg(all(feature = "log", feature = "log-always"))]
-#[doc(hidden)]
-#[macro_export]
-macro_rules! if_log_enabled {
-    ($lvl:expr, $e:expr;) => {
-        $crate::if_log_enabled! { $lvl, $e }
-    };
-    ($lvl:expr, $if_log:block) => {
-        if $crate::level_to_log!($lvl) <= $crate::log::STATIC_MAX_LEVEL {
-            #[allow(unused_braces)]
+        if $crate::__macro_support::is_log_enabled($lvl) {
             $if_log
         }
     };
