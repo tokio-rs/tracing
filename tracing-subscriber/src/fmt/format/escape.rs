@@ -1,9 +1,6 @@
 //! ANSI escape sequence sanitization to prevent terminal injection attacks.
 
-use std::{
-    convert::TryInto,
-    fmt::{self, Write},
-};
+use std::fmt::{self, Write};
 
 /// A wrapper that conditionally escapes ANSI sequences when formatted.
 pub(super) struct EscapeGuard<T> {
@@ -35,7 +32,8 @@ fn may_escape(b: u8) -> bool {
 fn next_candidate(bytes: &[u8], mut from: usize) -> Option<usize> {
     const CHUNK: usize = 16;
     while let Some(chunk) = bytes.get(from..from + CHUNK) {
-        let chunk: &[u8; CHUNK] = chunk.try_into().unwrap();
+        // Folding into a `u8` keeps the reduction in vector registers; with a
+        // `bool` accumulator it is about 3x slower on aarch64.
         if chunk.iter().fold(0u8, |acc, &b| acc | may_escape(b) as u8) != 0 {
             break;
         }
@@ -57,8 +55,9 @@ impl<'a, 'b> fmt::Write for EscapingWriter<'a, 'b> {
         while let Some(found) = next_candidate(bytes, idx) {
             idx = found;
             match (bytes[idx], bytes.get(idx + 1)) {
-                // C1 control characters (\x80-\x9f) - 8-bit control codes
-                // These can be used as alternative escape sequences in some terminals
+                // C1 control characters (U+0080..=U+009F), alternative escape
+                // sequences in some terminals. UTF-8 always encodes them as 0xC2
+                // 0x80..=0x9F; a lone 0x80..=0x9F byte continues another character.
                 (0xc2, Some(&c1 @ 0x80..=0x9f)) => {
                     self.inner.write_str(&s[start..idx])?;
                     write!(self.inner, "\\u{{{:x}}}", c1)?;
