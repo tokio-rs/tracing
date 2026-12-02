@@ -505,13 +505,23 @@ impl SpanMatch {
     }
 }
 
+/// Returns `true` if `value` is equal to `expected`, allowing for a rounding
+/// error of a few units in the last place.
+///
+/// The tolerance is relative to the magnitude of the operands, so that tiny
+/// values are not all considered equal to each other and so that equal
+/// infinities match.
+fn f64_matches(value: f64, expected: f64) -> bool {
+    value == expected || (value - expected).abs() <= f64::EPSILON * value.abs().max(expected.abs())
+}
+
 impl Visit for MatchVisitor<'_> {
     fn record_f64(&mut self, field: &Field, value: f64) {
         match self.inner.fields.get(field) {
             Some((ValueMatch::NaN, ref matched)) if value.is_nan() => {
                 matched.store(true, Release);
             }
-            Some((ValueMatch::F64(ref e), ref matched)) if (value - *e).abs() < f64::EPSILON => {
+            Some((ValueMatch::F64(ref e), ref matched)) if f64_matches(value, *e) => {
                 matched.store(true, Release);
             }
             _ => {}

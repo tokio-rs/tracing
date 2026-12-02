@@ -749,3 +749,53 @@ mod per_layer_filter {
         handle2.assert_finished();
     }
 }
+
+#[test]
+fn dynamic_filter_compares_f64_fields_relatively() {
+    let filter = EnvFilter::new(
+        "warn,[{inf=inf}]=info,[{neg=-inf}]=info,[{tiny=1e-20}]=info,[{sum=0.3}]=info",
+    );
+    let infinite = expect::span().named("infinite");
+    let negative = expect::span().named("negative infinite");
+    let tiny = expect::span().named("tiny");
+    let other_tiny = expect::span().named("other tiny");
+    let sum = expect::span().named("sum");
+    let (subscriber, finished) = subscriber::mock()
+        .new_span(infinite.clone())
+        .enter(infinite.clone())
+        .event(expect::event().with_fields(expect::msg("in infinite")))
+        .exit(infinite)
+        .new_span(negative.clone())
+        .enter(negative.clone())
+        .event(expect::event().with_fields(expect::msg("in negative infinite")))
+        .exit(negative)
+        .new_span(tiny.clone())
+        .enter(tiny.clone())
+        .event(expect::event().with_fields(expect::msg("in tiny")))
+        .exit(tiny)
+        .new_span(other_tiny.clone())
+        .enter(other_tiny.clone())
+        .exit(other_tiny)
+        .new_span(sum.clone())
+        .enter(sum.clone())
+        .event(expect::event().with_fields(expect::msg("in sum")))
+        .exit(sum)
+        .only()
+        .run_with_handle();
+    let layer = subscriber.with(filter);
+
+    with_default(layer, || {
+        let span = tracing::info_span!("infinite", inf = f64::INFINITY);
+        span.in_scope(|| tracing::info!("in infinite"));
+        let span = tracing::info_span!("negative infinite", neg = f64::NEG_INFINITY);
+        span.in_scope(|| tracing::info!("in negative infinite"));
+        let span = tracing::info_span!("tiny", tiny = 1e-20_f64);
+        span.in_scope(|| tracing::info!("in tiny"));
+        let span = tracing::info_span!("other tiny", tiny = 5e-20_f64);
+        span.in_scope(|| tracing::info!("in other tiny"));
+        let span = tracing::info_span!("sum", sum = 0.1_f64 + 0.2_f64);
+        span.in_scope(|| tracing::info!("in sum"));
+    });
+
+    finished.assert_finished();
+}
