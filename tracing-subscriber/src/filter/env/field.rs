@@ -509,10 +509,14 @@ impl SpanMatch {
 /// error of a few units in the last place.
 ///
 /// The tolerance is relative to the magnitude of the operands, so that tiny
-/// values are not all considered equal to each other and so that equal
-/// infinities match.
+/// values are not all considered equal to each other. Infinities and `NaN` are
+/// only matched by exact equality, since a tolerance derived from an infinite
+/// operand would accept every other value.
 fn f64_matches(value: f64, expected: f64) -> bool {
-    value == expected || (value - expected).abs() <= f64::EPSILON * value.abs().max(expected.abs())
+    value == expected
+        || (value.is_finite()
+            && expected.is_finite()
+            && (value - expected).abs() <= f64::EPSILON * value.abs().max(expected.abs()))
 }
 
 impl Visit for MatchVisitor<'_> {

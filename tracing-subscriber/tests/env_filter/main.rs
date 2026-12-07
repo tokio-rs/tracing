@@ -799,3 +799,56 @@ fn dynamic_filter_compares_f64_fields_relatively() {
 
     finished.assert_finished();
 }
+
+#[test]
+fn dynamic_filter_f64_infinities_and_nan_match_exactly() {
+    let filter =
+        EnvFilter::new("warn,[{pos=inf}]=info,[{neg=-inf}]=info,[{fin=1.5}]=info,[{nan=NaN}]=info");
+    // Each of these values must not match the directive for its field, so the
+    // spans are created but no event is recorded inside them.
+    let misses = 10;
+    let mut mock = subscriber::mock();
+    for _ in 0..misses {
+        let span = expect::span().named("miss");
+        mock = mock.new_span(span.clone()).enter(span.clone()).exit(span);
+    }
+    for (name, msg) in [
+        ("pos", "pos matches +inf"),
+        ("neg", "neg matches -inf"),
+        ("fin", "fin matches 1.5"),
+        ("nan", "nan matches NaN"),
+    ] {
+        let span = expect::span().named(name);
+        mock = mock
+            .new_span(span.clone())
+            .enter(span.clone())
+            .event(expect::event().with_fields(expect::msg(msg)))
+            .exit(span);
+    }
+    let (subscriber, finished) = mock.only().run_with_handle();
+    let layer = subscriber.with(filter);
+
+    with_default(layer, || {
+        let inf = f64::INFINITY;
+        let neg_inf = f64::NEG_INFINITY;
+        let nan = f64::NAN;
+        let quiet = || tracing::info!("unexpected");
+        tracing::info_span!("miss", pos = 1.5_f64).in_scope(quiet);
+        tracing::info_span!("miss", pos = neg_inf).in_scope(quiet);
+        tracing::info_span!("miss", pos = nan).in_scope(quiet);
+        tracing::info_span!("miss", neg = 1.5_f64).in_scope(quiet);
+        tracing::info_span!("miss", neg = inf).in_scope(quiet);
+        tracing::info_span!("miss", fin = inf).in_scope(quiet);
+        tracing::info_span!("miss", fin = neg_inf).in_scope(quiet);
+        tracing::info_span!("miss", fin = nan).in_scope(quiet);
+        tracing::info_span!("miss", nan = 1.5_f64).in_scope(quiet);
+        tracing::info_span!("miss", nan = inf).in_scope(quiet);
+
+        tracing::info_span!("pos", pos = inf).in_scope(|| tracing::info!("pos matches +inf"));
+        tracing::info_span!("neg", neg = neg_inf).in_scope(|| tracing::info!("neg matches -inf"));
+        tracing::info_span!("fin", fin = 1.5_f64).in_scope(|| tracing::info!("fin matches 1.5"));
+        tracing::info_span!("nan", nan = nan).in_scope(|| tracing::info!("nan matches NaN"));
+    });
+
+    finished.assert_finished();
+}
