@@ -515,17 +515,12 @@ impl EnvFilter {
                 }
             }
 
-            let enabled_by_scope = {
-                let scope = self.scope.get_or_default().borrow();
-                for filter in &*scope {
+            if let Some(scope) = self.scope.get() {
+                for filter in &*scope.borrow() {
                     if filter >= level {
                         return true;
                     }
                 }
-                false
-            };
-            if enabled_by_scope {
-                return true;
             }
         }
 
@@ -603,7 +598,9 @@ impl EnvFilter {
             return;
         }
         if self.cares_about_span(id) {
-            self.scope.get_or_default().borrow_mut().pop();
+            if let Some(scope) = self.scope.get() {
+                scope.borrow_mut().pop();
+            }
         }
     }
 
