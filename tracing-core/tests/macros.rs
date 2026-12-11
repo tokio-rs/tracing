@@ -37,7 +37,7 @@ fn metadata_macro_api() {
         callsite: &CALLSITE,
         kind: Kind::EVENT,
     };
-    let _metadata = metadata! {
+    let explicit_event = metadata! {
         name: "test_metadata",
         target: "test_target",
         level: Level::INFO,
@@ -45,4 +45,17 @@ fn metadata_macro_api() {
         callsite: &CALLSITE,
         kind: Kind::EVENT
     };
+    assert!(explicit_event.is_event());
+    assert!(!explicit_event.is_synthesized_name());
+
+    let synthesized_event = metadata! {
+        name: "event tests/macros.rs:50",
+        target: "test_target",
+        level: Level::INFO,
+        fields: &[],
+        callsite: &CALLSITE,
+        kind: Kind::EVENT.synthesized_name(),
+    };
+    assert!(synthesized_event.is_event());
+    assert!(synthesized_event.is_synthesized_name());
 }
