@@ -979,6 +979,14 @@ mod tests {
     }
 
     #[test]
+    fn debug_value_match_directives_do_not_panic() {
+        EnvFilter::builder()
+            .with_regex(false)
+            .parse("[{foo=hello}]=info,[{foo=hello}]=debug")
+            .unwrap();
+    }
+
+    #[test]
     fn roundtrip() {
         let f1: EnvFilter =
             "[span1{foo=1}]=error,[span2{bar=2 baz=false}],crate2[{quux=\"quuux\"}]=debug"
