@@ -1025,4 +1025,11 @@ mod tests {
         // check that [`Builder::parse_lossy`] is behaving correctly as well.
         assert!(EnvFilter::builder().parse("").is_ok());
     }
+
+    #[test]
+    fn parse_invalid_target_chars_rejected() {
+        assert!(EnvFilter::try_new("invalid123.&/?").is_err());
+        assert!(EnvFilter::try_new("not-'a'-filter").is_err());
+        assert!(EnvFilter::try_new("crate1::mod1=info,invalid123.&/?").is_err());
+    }
 }
