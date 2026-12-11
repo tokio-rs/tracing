@@ -229,7 +229,14 @@ where
         S: Subscriber + for<'a> LookupSpan<'a>,
     {
         let mut timestamp = String::new();
-        self.timer.format_time(&mut Writer::new(&mut timestamp))?;
+        if self.display_timestamp
+            && self
+                .timer
+                .format_time(&mut Writer::new(&mut timestamp))
+                .is_err()
+        {
+            timestamp.push_str("<unknown time>");
+        }
 
         #[cfg(feature = "tracing-log")]
         let normalized_meta = event.normalized_metadata();
@@ -582,6 +589,39 @@ mod test {
 
     fn subscriber() -> SubscriberBuilder<JsonFields, Format<Json>> {
         SubscriberBuilder::default().json()
+    }
+
+    struct FailingTime;
+    impl FormatTime for FailingTime {
+        fn format_time(&self, _: &mut Writer<'_>) -> fmt::Result {
+            Err(fmt::Error)
+        }
+    }
+
+    #[test]
+    fn json_timer_failure_does_not_drop_event() {
+        let make_writer = MockMakeWriter::default();
+        let subscriber = subscriber()
+            .without_time()
+            .with_timer(FailingTime)
+            .with_writer(make_writer.clone())
+            .finish();
+        with_default(subscriber, || tracing::info!("some json test"));
+        let json = parse_as_json(&make_writer);
+        assert_eq!(json["fields"]["message"], "some json test");
+        assert!(json.get("timestamp").is_none());
+    }
+
+    #[test]
+    fn json_timer_failure_writes_unknown_time() {
+        let make_writer = MockMakeWriter::default();
+        let subscriber = subscriber()
+            .with_timer(FailingTime)
+            .with_writer(make_writer.clone())
+            .finish();
+        with_default(subscriber, || tracing::info!("some json test"));
+        let json = parse_as_json(&make_writer);
+        assert_eq!(json["timestamp"], "<unknown time>");
     }
 
     #[test]
