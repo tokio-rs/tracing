@@ -1,3 +1,25 @@
+# 0.1.32 (December 11, 2026)
+
+### Added
+
+- Allow ansi sanitization to be disabled ([#3484])
+
+### Changed
+
+- Silence clippy lints for `#[instrument]` on async functions for crates that warn on `implicit_return` ([#3485])
+- Upgrade `syn` to 3.0 ([#3594])
+- Bump MSRV to 1.71 ([#3629])
+
+### Fixed
+
+- Fix duplicate check for `parent` and `follows_from` ([#3630])
+
+[#3484]: https://github.com/tokio-rs/tracing/pull/3484
+[#3485]: https://github.com/tokio-rs/tracing/pull/3485
+[#3594]: https://github.com/tokio-rs/tracing/pull/3594
+[#3629]: https://github.com/tokio-rs/tracing/pull/3629
+[#3630]: https://github.com/tokio-rs/tracing/pull/3630
+
 # 0.1.31 (November 26, 2025)
 
 ### Added
