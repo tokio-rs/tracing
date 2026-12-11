@@ -1143,6 +1143,38 @@ pub mod __macro_support {
         }
     }
 
+    pub const fn enabled_log_feature() -> bool {
+        #[cfg(feature = "log")]
+        {
+            true
+        }
+
+        #[cfg(not(feature = "log"))]
+        {
+            false
+        }
+    }
+
+    #[cfg(not(feature = "log"))]
+    pub fn is_log_enabled(_: crate::Level) -> bool {
+        false
+    }
+
+    #[cfg(feature = "log")]
+    pub fn is_log_enabled(level: crate::Level) -> bool {
+        let lt_max_level = __level_to_log(level) < crate::log::STATIC_MAX_LEVEL;
+
+        #[cfg(feature = "log-always")]
+        {
+            lt_max_level
+        }
+
+        #[cfg(not(feature = "log-always"))]
+        {
+            lt_max_level && crate::dispatcher::has_been_set()
+        }
+    }
+
     static CALLSITE: crate::callsite::DefaultCallsite =
         crate::callsite::DefaultCallsite::new(&META);
     static META: crate::Metadata<'static> = crate::metadata! {
