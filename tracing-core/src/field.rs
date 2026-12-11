@@ -1094,16 +1094,9 @@ impl ValueSet<'_> {
     /// [visitor]: Visit
     /// [`ValueSet::record()`]: ValueSet::record()
     pub fn len(&self) -> usize {
-        match self.values {
-            Values::Explicit(values) => {
-                let my_callsite = self.callsite();
-                values
-                    .iter()
-                    .filter(|(field, _)| field.callsite() == my_callsite)
-                    .count()
-            }
-            Values::All(values) => values.len(),
-        }
+        let mut len = 0;
+        self.record(&mut |_: &Field, _: &dyn fmt::Debug| len += 1);
+        len
     }
 
     /// Returns `true` if this `ValueSet` contains a value for the given `Field`.
@@ -1383,5 +1376,15 @@ mod test {
             write!(&mut result, "{:?}", value).unwrap();
         });
         assert_eq!(result, r#"[61 62 63]" "[c0 ff ee]"#.to_string());
+    }
+
+    #[test]
+    fn value_set_len_matches_visited_fields() {
+        let fields = TEST_META_1.fields();
+        let valueset =
+            fields.value_set_all(&[Some(&1 as &dyn Value), Some(&Empty as &dyn Value), None]);
+        let mut visited = 0;
+        valueset.record(&mut |_: &Field, _: &dyn fmt::Debug| visited += 1);
+        assert_eq!(valueset.len(), visited);
     }
 }
