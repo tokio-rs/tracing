@@ -81,12 +81,6 @@ impl<T: Match + Ord> DirectiveSet<T> {
     }
 
     pub(crate) fn add(&mut self, directive: T) {
-        // does this directive enable a more verbose level than the current
-        // max? if so, update the max level.
-        let level = *directive.level();
-        if level > self.max_level {
-            self.max_level = level;
-        }
         // insert the directive into the vec of directives, ordered by
         // specificity (length of target + number of field filters). this
         // ensures that, when finding a directive to match a span or event, we
@@ -95,6 +89,14 @@ impl<T: Match + Ord> DirectiveSet<T> {
             Ok(i) => self.directives[i] = directive,
             Err(i) => self.directives.insert(i, directive),
         }
+        // An override can lower the most verbose level, so recompute the max
+        // from the resulting set instead of only ever raising it.
+        self.max_level = self
+            .directives
+            .iter()
+            .map(|d| *d.level())
+            .max()
+            .unwrap_or(LevelFilter::OFF);
     }
 
     #[cfg(test)]
