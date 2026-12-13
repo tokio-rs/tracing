@@ -710,6 +710,8 @@ feature! {
 
 mod context;
 mod layered;
+#[cfg(feature = "fmt")]
+pub(crate) mod record;
 pub use self::{context::*, layered::*};
 
 // The `tests` module is `pub(crate)` because it contains test utilities used by
