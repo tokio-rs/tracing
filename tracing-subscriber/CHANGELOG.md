@@ -1,3 +1,30 @@
+# 0.3.24 (December 14, 2026)
+
+### Added
+
+- Record error sources in JSON fields ([#3654])
+
+### Changed
+
+- Skip RwLock in EnvFilter span callbacks when no dynamic directives ([#3487])
+- Bump MSRV to 1.71 ([#3629])
+- Format the default timestamp without `write!` ([#3648])
+
+### Fixed
+
+- Propagate `on_register_dispatch` for `Option<Layer>` and `Vec<Layer>` ([#3478])
+
+### Documented
+
+- Improve assert message to mention a possible cause of hitting cloning a span after it is closed ([#3512])
+
+[#3478]: https://github.com/tokio-rs/tracing/pull/3478
+[#3487]: https://github.com/tokio-rs/tracing/pull/3487
+[#3512]: https://github.com/tokio-rs/tracing/pull/3512
+[#3629]: https://github.com/tokio-rs/tracing/pull/3629
+[#3648]: https://github.com/tokio-rs/tracing/pull/3648
+[#3654]: https://github.com/tokio-rs/tracing/pull/3654
+
 # 0.3.23 (March 13, 2026)
 
 ### Fixed
