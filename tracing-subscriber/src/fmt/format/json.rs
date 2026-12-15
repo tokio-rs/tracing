@@ -613,6 +613,19 @@ mod test {
     }
 
     #[test]
+    fn json_without_time_and_with_default_timer_has_no_timestamp() {
+        let make_writer = MockMakeWriter::default();
+        let subscriber = subscriber()
+            .without_time()
+            .with_writer(make_writer.clone())
+            .finish();
+        with_default(subscriber, || tracing::info!("some json test"));
+        let json = parse_as_json(&make_writer);
+        assert_eq!(json["fields"]["message"], "some json test");
+        assert!(json.get("timestamp").is_none());
+    }
+
+    #[test]
     fn json_timer_failure_writes_unknown_time() {
         let make_writer = MockMakeWriter::default();
         let subscriber = subscriber()
