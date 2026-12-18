@@ -161,7 +161,7 @@ impl Match {
     }
 
     pub(crate) fn parse(s: &str, regex: bool) -> Result<Self, Box<dyn Error + Send + Sync>> {
-        let mut parts = s.split('=');
+        let mut parts = s.splitn(2, '=');
         let name = parts
             .next()
             .ok_or_else(|| BadName {
@@ -627,5 +627,14 @@ mod tests {
             pattern: pattern.into(),
         };
         assert!(!matcher.debug_matches(&my_struct))
+    }
+
+    #[test]
+    fn parse_value_containing_equals() {
+        for (input, regex) in [("msg=a=b", true), ("msg=a=b", false), ("msg=\"a=b\"", true)] {
+            let field = Match::parse(input, regex).expect("field should parse");
+            assert_eq!(field.name, "msg");
+            assert_eq!(field.to_string(), input);
+        }
     }
 }
