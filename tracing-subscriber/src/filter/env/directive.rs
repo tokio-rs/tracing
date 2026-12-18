@@ -156,7 +156,7 @@ impl Directive {
                     Span { span_start: i + 1 }
                 }
                 (LevelOrTarget { start }, ',') => {
-                    let (level, target) = match &from[start..] {
+                    let (level, target) = match &from[start..i] {
                         "" => (LevelFilter::TRACE, None),
                         level_or_target => match LevelFilter::from_str(level_or_target) {
                             Ok(level) => (level, None),
@@ -830,6 +830,17 @@ mod test {
     fn parse_directives_global_bare_warn_mixed() {
         // test parse_directives with no crate, in isolation, mixed case
         test_parse_bare_level("wArN", LevelFilter::WARN);
+    }
+
+    #[test]
+    fn parse_directive_with_trailing_comma() {
+        let dir: Directive = "debug,".parse().expect("directive should parse");
+        assert_eq!(dir.level, LevelFilter::DEBUG);
+        assert_eq!(dir.target, None);
+
+        let dir: Directive = "my_crate,".parse().expect("directive should parse");
+        assert_eq!(dir.level, LevelFilter::TRACE);
+        assert_eq!(dir.target, Some("my_crate".to_string()));
     }
 
     #[test]
