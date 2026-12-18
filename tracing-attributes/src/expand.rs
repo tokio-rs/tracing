@@ -84,8 +84,39 @@ pub(crate) fn gen_function<'a, B: ToTokens + 'a>(
             return __tracing_attr_fake_return;
         }
     };
+    // The body of an `async fn` ends up inside an `async move` block. A `mut`
+    // parameter captured by that block keeps the lifetimes from the signature,
+    // so assigning a reference to a local into it fails to compile with
+    // "borrowed data escapes outside of async block". Declare the parameter
+    // without `mut` and rebind it as a local of the block instead, which lets
+    // the compiler pick lifetimes the same way it does for an uninstrumented
+    // `async fn`.
+    let mut params = params.clone();
+    let mut rebind_params = Vec::new();
+    if asyncness.is_some() {
+        for param in params.iter_mut() {
+            if let FnArg::Typed(PatType { pat, .. }) = param {
+                if let Pat::Ident(PatIdent {
+                    by_ref: None,
+                    mutability: mutability @ Some(_),
+                    subpat: None,
+                    ident,
+                    ..
+                }) = &mut **pat
+                {
+                    let mutability = mutability.take();
+                    rebind_params.push(quote_spanned! {ident.span()=>
+                        let #mutability #ident = #ident;
+                    });
+                }
+            }
+        }
+    }
+    let params = &params;
+
     let block = quote! {
         {
+            #(#rebind_params)*
             #fake_return_edge
             { #block }
         }
@@ -275,6 +306,10 @@ fn gen_block<B: ToTokens>(
                 FormatMode::Debug => Some(quote!(
                     ::tracing::event!(target: #target, #level_tokens, error = ?e)
                 )),
+                #[cfg(all(tracing_unstable, feature = "valuable"))]
+                FormatMode::Valuable => Some(quote!(::tracing::event!(
+                    target: #target, #level_tokens, error = ::tracing::field::valuable(&e),
+                ))),
             }
         }
         _ => None,
@@ -290,6 +325,10 @@ fn gen_block<B: ToTokens>(
                 FormatMode::Default | FormatMode::Debug => Some(quote!(
                     ::tracing::event!(target: #target, #level_tokens, return = ?x)
                 )),
+                #[cfg(all(tracing_unstable, feature = "valuable"))]
+                FormatMode::Valuable => Some(quote!(::tracing::event!(
+                    target: #target, #level_tokens, return = ::tracing::field::valuable(&x),
+                ))),
             }
         }
         _ => None,
