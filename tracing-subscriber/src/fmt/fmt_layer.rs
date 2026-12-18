@@ -1019,27 +1019,13 @@ where
             static BUF: RefCell<String> = const { RefCell::new(String::new()) };
         }
 
-        BUF.with(|buf| {
-            let borrow = buf.try_borrow_mut();
-            let mut a;
-            let mut b;
-            let mut buf = match borrow {
-                Ok(buf) => {
-                    a = buf;
-                    &mut *a
-                }
-                _ => {
-                    b = String::new();
-                    &mut b
-                }
-            };
-
-            let ctx = self.make_ctx(ctx, event);
+        let write_event = |buf: &mut String| {
+            let ctx = self.make_ctx(ctx.clone(), event);
             if self
                 .fmt_event
                 .format_event(
                     &ctx,
-                    format::Writer::new(&mut buf)
+                    format::Writer::new(buf)
                         .with_ansi(self.is_ansi)
                         .with_ansi_sanitization(self.ansi_sanitization),
                     event,
@@ -1064,7 +1050,20 @@ where
             }
 
             buf.clear();
-        });
+        };
+
+        let buf_destroyed = BUF
+            .try_with(|buf| match buf.try_borrow_mut() {
+                Ok(mut buf) => write_event(&mut buf),
+                // `BUF` is already borrowed by a re-entrant call.
+                Err(_) => write_event(&mut String::new()),
+            })
+            .is_err();
+        if buf_destroyed {
+            // This event comes from the destructor of another thread-local,
+            // which runs after `BUF` has been destroyed.
+            write_event(&mut String::new());
+        }
     }
 
     unsafe fn downcast_raw(&self, id: TypeId) -> Option<*const ()> {
