@@ -2179,6 +2179,32 @@ pub(super) mod test {
 
             assert_info_hello_ignore_numeric(subscriber, make_writer, &expected)
         }
+
+        #[test]
+        fn pretty_thread_names_fall_back_to_thread_id_on_unnamed_threads() {
+            let make_writer = MockMakeWriter::default();
+            let subscriber = crate::fmt::Subscriber::builder()
+                .pretty()
+                .with_writer(make_writer.clone())
+                .with_ansi(false)
+                .with_timer(MockTime)
+                .with_thread_names(true);
+            let dispatch: Dispatch = subscriber.into();
+            std::thread::spawn(move || {
+                tracing::dispatcher::with_default(&dispatch, || tracing::info!("hello"));
+            })
+            .join()
+            .unwrap();
+
+            let expected = format!(
+                "  fake time  INFO tracing_subscriber::fmt::format::test::pretty: hello\n    at {}:NUMERIC on ThreadId(NUMERIC)\n\n",
+                file!()
+            );
+            let regex = Regex::new("[0-9]+").unwrap();
+            let output = make_writer.get_string();
+            let result = regex.replace_all(&output, "NUMERIC");
+            assert_eq!(expected, result)
+        }
     }
 
     #[test]

@@ -285,6 +285,9 @@ where
                     if self.display_thread_id {
                         writer.write_char(' ')?;
                     }
+                } else if !self.display_thread_id {
+                    // fall-back to thread id when name is absent and ids are not enabled
+                    write!(writer, "{:?}", thread.id())?;
                 }
             }
             if self.display_thread_id {
