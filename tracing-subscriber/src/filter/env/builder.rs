@@ -20,7 +20,7 @@ use tracing::level_filters::STATIC_MAX_LEVEL;
 pub struct Builder {
     regex: bool,
     env: Option<String>,
-    default_directive: Option<Directive>,
+    default_directives: Vec<Directive>,
 }
 
 impl Builder {
@@ -114,8 +114,29 @@ impl Builder {
     /// [`parse`]: Self::parse
     /// [`from_env`]: Self::from_env
     pub fn with_default_directive(self, default_directive: Directive) -> Self {
+        self.with_default_directives(std::iter::once(default_directive))
+    }
+
+    /// Sets the fallback [filtering directives](Directive) used when the
+    /// environment variable or input string contains no valid directives.
+    ///
+    /// These directives replace any defaults previously set on this builder.
+    /// Passing an empty iterator clears the defaults. A valid input replaces
+    /// the entire fallback, just as with [`with_default_directive`](Self::with_default_directive).
+    ///
+    /// ```rust
+    /// use tracing_subscriber::filter::{EnvFilter, LevelFilter};
+    ///
+    /// let filter = EnvFilter::builder()
+    ///     .with_default_directives([
+    ///         LevelFilter::WARN.into(),
+    ///         "my_app=debug".parse().expect("valid default directive"),
+    ///     ])
+    ///     .from_env_lossy();
+    /// ```
+    pub fn with_default_directives(self, directives: impl IntoIterator<Item = Directive>) -> Self {
         Self {
-            default_directive: Some(default_directive),
+            default_directives: directives.into_iter().collect(),
             ..self
         }
     }
@@ -332,7 +353,7 @@ impl Builder {
         };
 
         if !has_dynamics && filter.statics.is_empty() {
-            if let Some(ref default) = self.default_directive {
+            for default in &self.default_directives {
                 filter = filter.add_directive(default.clone());
             }
         }
@@ -350,7 +371,7 @@ impl Default for Builder {
         Self {
             regex: true,
             env: None,
-            default_directive: None,
+            default_directives: Vec::new(),
         }
     }
 }
