@@ -119,6 +119,7 @@ impl Directive {
     }
 
     pub(super) fn parse(from: &str, regex: bool) -> Result<Self, ParseError> {
+        let from = from.trim();
         let mut cur = Self {
             level: LevelFilter::TRACE,
             target: None,
@@ -140,7 +141,7 @@ impl Directive {
 
         use ParseState::*;
         let mut state = Start;
-        for (i, c) in from.trim().char_indices() {
+        for (i, c) in from.char_indices() {
             state = match (state, c) {
                 (Start, '[') => Span { span_start: i + 1 },
                 (Start, c) if !['-', ':', '_'].contains(&c) && !c.is_alphanumeric() => {
@@ -499,6 +500,20 @@ mod test {
                     .unwrap_or_else(|err| panic!("directive '{:?}' should parse: {}", s, err))
             })
             .collect()
+    }
+
+    #[test]
+    fn parse_directives_with_surrounding_whitespace() {
+        let dirs = expect_parse(" info , my_crate=debug ");
+        assert_eq!(dirs.len(), 2);
+        assert_eq!(dirs[0].target, None);
+        assert_eq!(dirs[0].level, LevelFilter::INFO);
+        assert_eq!(dirs[1].target.as_deref(), Some("my_crate"));
+        assert_eq!(dirs[1].level, LevelFilter::DEBUG);
+
+        let directive: Directive = " é=info".parse().unwrap();
+        assert_eq!(directive.target.as_deref(), Some("é"));
+        assert_eq!(directive.level, LevelFilter::INFO);
     }
 
     #[test]
