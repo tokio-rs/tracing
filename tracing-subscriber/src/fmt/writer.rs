@@ -742,7 +742,9 @@ impl<'a> MakeWriter<'a> for TestWriter {
     type Writer = Self;
 
     fn make_writer(&'a self) -> Self::Writer {
-        Self::default()
+        Self {
+            use_stderr: self.use_stderr,
+        }
     }
 }
 
@@ -1231,6 +1233,11 @@ mod test {
     use std::{dbg, format, println};
     use tracing::{debug, error, info, trace, warn, Level};
     use tracing_core::dispatcher::{self, Dispatch};
+
+    #[test]
+    fn with_stderr_writer_uses_stderr() {
+        assert!(TestWriter::with_stderr().make_writer().use_stderr);
+    }
 
     fn test_writer<T>(make_writer: T, msg: &str, buf: &Mutex<Vec<u8>>)
     where
