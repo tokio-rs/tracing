@@ -75,6 +75,7 @@ impl PartialEq for ValueMatch {
             (I64(a), I64(b)) => a.eq(b),
             (NaN, NaN) => true,
             (Pat(a), Pat(b)) => a.eq(b),
+            (Debug(a), Debug(b)) => a.eq(b),
             _ => false,
         }
     }
@@ -585,6 +586,12 @@ mod tests {
     struct MyStruct {
         answer: usize,
         question: &'static str,
+    }
+
+    #[test]
+    fn debug_value_match_eq_is_reflexive() {
+        let m = Match::parse("foo=hello", false).unwrap();
+        assert_eq!(m, m.clone());
     }
 
     #[test]
