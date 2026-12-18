@@ -134,7 +134,11 @@ where
     }
 
     fn record(&self, span: &span::Id, values: &span::Record<'_>) {
+        #[cfg(feature = "fmt")]
+        let _record = super::record::enter();
         self.inner.record(span, values);
+        #[cfg(feature = "fmt")]
+        super::record::on_layer();
         self.layer.on_record(span, values, self.ctx());
     }
 
