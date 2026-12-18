@@ -1,3 +1,11 @@
+# 0.2.1 (December 15, 2026)
+
+### Changed
+
+- Record error sources in JSON fields ([#3654])
+
+[#3654]: https://github.com/tokio-rs/tracing/pull/3654
+
 # 0.2.0 (November 27, 2024)
 
 [ [crates.io][crate-0.2.0] ] | [ [docs.rs][docs-0.2.0] ]
