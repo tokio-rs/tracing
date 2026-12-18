@@ -85,18 +85,25 @@ impl<T: Match + Ord> DirectiveSet<T> {
         // specificity (length of target + number of field filters). this
         // ensures that, when finding a directive to match a span or event, we
         // search the directive set in most specific first order.
+        let level = *directive.level();
         match self.directives.binary_search(&directive) {
-            Ok(i) => self.directives[i] = directive,
+            Ok(i) => {
+                let previous = *self.directives[i].level();
+                self.directives[i] = directive;
+                // Only lowering a directive at the maximum can invalidate the hint.
+                if previous == self.max_level && level < previous {
+                    self.max_level = self
+                        .directives
+                        .iter()
+                        .map(|d| *d.level())
+                        .max()
+                        .unwrap_or(LevelFilter::OFF);
+                    return;
+                }
+            }
             Err(i) => self.directives.insert(i, directive),
         }
-        // An override can lower the most verbose level, so recompute the max
-        // from the resulting set instead of only ever raising it.
-        self.max_level = self
-            .directives
-            .iter()
-            .map(|d| *d.level())
-            .max()
-            .unwrap_or(LevelFilter::OFF);
+        self.max_level = self.max_level.max(level);
     }
 
     #[cfg(test)]
