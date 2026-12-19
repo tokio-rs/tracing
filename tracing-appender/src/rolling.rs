@@ -730,6 +730,19 @@ impl Inner {
                     }
                 }
 
+                // a file that merely shares the prefix or suffix (such as
+                // `app-notes.log` next to `app.2020-02-01.log`) isn't one of ours.
+                if self.rotation != Rotation::NEVER
+                    && !is_rotated_filename(
+                        filename,
+                        &self.date_format,
+                        self.log_filename_prefix.as_deref(),
+                        self.log_filename_suffix.as_deref(),
+                    )
+                {
+                    return None;
+                }
+
                 if self.log_filename_prefix.is_none()
                     && self.log_filename_suffix.is_none()
                     && Date::parse(filename, &self.date_format).is_err()
@@ -861,12 +874,13 @@ fn create_writer(
     Ok(new_file)
 }
 
-fn parse_date_from_filename(
-    filename: &str,
-    date_format: &Vec<format_description::FormatItem<'static>>,
+/// Strips the configured prefix and suffix, along with their separating dots,
+/// from a log filename, leaving only the formatted date.
+fn strip_affixes<'a>(
+    filename: &'a str,
     prefix: Option<&str>,
     suffix: Option<&str>,
-) -> Option<SystemTime> {
+) -> Option<&'a str> {
     let mut datetime = filename;
     if let Some(prefix) = prefix {
         datetime = datetime.strip_prefix(prefix)?;
@@ -876,6 +890,34 @@ fn parse_date_from_filename(
         datetime = datetime.strip_suffix(suffix)?;
         datetime = datetime.strip_suffix('.')?;
     }
+    Some(datetime)
+}
+
+/// Returns `true` if `filename` is exactly `[prefix.]date[.suffix]`, where
+/// `date` is entirely consumed by `date_format`.
+fn is_rotated_filename(
+    filename: &str,
+    date_format: &[format_description::FormatItem<'static>],
+    prefix: Option<&str>,
+    suffix: Option<&str>,
+) -> bool {
+    let datetime = match strip_affixes(filename, prefix, suffix) {
+        Some(datetime) => datetime,
+        None => return false,
+    };
+    matches!(
+        time::parsing::Parsed::new().parse_items(datetime.as_bytes(), date_format),
+        Ok(remaining) if remaining.is_empty()
+    )
+}
+
+fn parse_date_from_filename(
+    filename: &str,
+    date_format: &Vec<format_description::FormatItem<'static>>,
+    prefix: Option<&str>,
+    suffix: Option<&str>,
+) -> Option<SystemTime> {
+    let datetime = strip_affixes(filename, prefix, suffix)?;
 
     PrimitiveDateTime::parse(datetime, date_format)
         .or_else(|_| Date::parse(datetime, date_format).map(|d| d.with_time(Time::MIDNIGHT)))
@@ -1380,6 +1422,46 @@ mod test {
                 }
                 x => panic!("unexpected date {}", x),
             }
+        }
+    }
+
+    #[test]
+    fn test_prune_ignores_files_that_only_share_prefix_or_suffix() {
+        let format = format_description::parse(
+            "[year]-[month]-[day] [hour]:[minute]:[second] [offset_hour \
+         sign:mandatory]:[offset_minute]:[offset_second]",
+        )
+        .unwrap();
+        let now = OffsetDateTime::parse("2020-02-02 10:01:00 +00:00:00", &format).unwrap();
+        let directory = tempfile::tempdir().expect("failed to create tempdir");
+
+        let rotated = "app.2020-02-01.log";
+        let unrelated = ["app-notes.log", "application.log", "app.log", "catalog"];
+        for name in std::iter::once(&rotated).chain(unrelated.iter()) {
+            fs::write(directory.path().join(name), "keep me").unwrap();
+        }
+
+        let (_state, _writer) = Inner::new(
+            now,
+            Rotation::DAILY,
+            directory.path(),
+            Some("app".to_string()),
+            Some("log".to_string()),
+            None,
+            Some(1),
+        )
+        .unwrap();
+
+        assert!(
+            !directory.path().join(rotated).exists(),
+            "the old rotated file should have been pruned"
+        );
+        for name in unrelated {
+            assert!(
+                directory.path().join(name).exists(),
+                "{} is not a rotated log and must not be pruned",
+                name
+            );
         }
     }
 
