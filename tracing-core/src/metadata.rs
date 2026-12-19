@@ -331,6 +331,18 @@ impl<'a> Metadata<'a> {
         self.kind.is_span()
     }
 
+    /// Returns `true` if the callsite's [`name`](Self::name) was synthesized
+    /// automatically rather than specified explicitly by the caller.
+    ///
+    /// For example, the `tracing::event!` macro and its level-specific
+    /// shorthands (`info!`, `debug!`, etc.) synthesize a default `"event
+    /// file:line"` name when invoked without an explicit `name:` argument,
+    /// setting this flag on the callsite's [`Kind`].
+    #[inline]
+    pub fn is_synthesized_name(&self) -> bool {
+        self.kind.is_synthesized_name()
+    }
+
     /// Generate a fake field that will never match a real field.
     ///
     /// Used via valueset to fill in for unknown fields.
@@ -377,6 +389,7 @@ impl Kind {
     const EVENT_BIT: u8 = 1 << 0;
     const SPAN_BIT: u8 = 1 << 1;
     const HINT_BIT: u8 = 1 << 2;
+    const SYNTHESIZED_NAME_BIT: u8 = 1 << 3;
 
     /// `Event` callsite
     pub const EVENT: Kind = Kind(Self::EVENT_BIT);
@@ -411,6 +424,23 @@ impl Kind {
     pub const fn hint(self) -> Self {
         Self(self.0 | Self::HINT_BIT)
     }
+
+    /// Returns `true` if the callsite's [`Metadata::name`] was synthesized
+    /// automatically rather than specified explicitly by the caller.
+    #[inline]
+    pub fn is_synthesized_name(&self) -> bool {
+        self.0 & Self::SYNTHESIZED_NAME_BIT == Self::SYNTHESIZED_NAME_BIT
+    }
+
+    /// Sets that the callsite's [`Metadata::name`] was synthesized
+    /// automatically rather than specified explicitly by the caller.
+    ///
+    /// This can be called on [`EVENT`](Self::EVENT) (or [`SPAN`](Self::SPAN))
+    /// kinds when a macro generates a default name such as
+    /// `"event file:line"`.
+    pub const fn synthesized_name(self) -> Self {
+        Self(self.0 | Self::SYNTHESIZED_NAME_BIT)
+    }
 }
 
 impl fmt::Debug for Kind {
@@ -436,6 +466,10 @@ impl fmt::Debug for Kind {
 
         if self.is_hint() {
             write_bit("HINT")?;
+        }
+
+        if self.is_synthesized_name() {
+            write_bit("SYNTHESIZED_NAME")?;
         }
 
         // if none of the expected bits were set, something is messed up, so
@@ -1165,5 +1199,76 @@ mod tests {
         assert!(Level::INFO > LevelFilter::OFF);
         assert!(Level::DEBUG > LevelFilter::OFF);
         assert!(Level::TRACE > LevelFilter::OFF);
+    }
+
+    #[test]
+    fn kind_synthesized_name() {
+        let explicit_event = Kind::EVENT;
+        assert!(explicit_event.is_event());
+        assert!(!explicit_event.is_span());
+        assert!(!explicit_event.is_hint());
+        assert!(!explicit_event.is_synthesized_name());
+        assert_eq!(alloc::format!("{:?}", explicit_event), "Kind(EVENT)");
+
+        const SYNTHESIZED_EVENT: Kind = Kind::EVENT.synthesized_name();
+        assert!(SYNTHESIZED_EVENT.is_event());
+        assert!(!SYNTHESIZED_EVENT.is_span());
+        assert!(!SYNTHESIZED_EVENT.is_hint());
+        assert!(SYNTHESIZED_EVENT.is_synthesized_name());
+        assert_ne!(SYNTHESIZED_EVENT, Kind::EVENT);
+        assert_eq!(
+            alloc::format!("{:?}", SYNTHESIZED_EVENT),
+            "Kind(EVENT | SYNTHESIZED_NAME)"
+        );
+
+        let synthesized_hint = SYNTHESIZED_EVENT.hint();
+        assert!(synthesized_hint.is_event());
+        assert!(synthesized_hint.is_hint());
+        assert!(synthesized_hint.is_synthesized_name());
+
+        assert!(!Kind::SPAN.is_synthesized_name());
+        assert!(!Kind::HINT.is_synthesized_name());
+    }
+
+    #[test]
+    fn metadata_synthesized_name() {
+        struct TestCallsite;
+        impl callsite::Callsite for TestCallsite {
+            fn set_interest(&self, _: crate::subscriber::Interest) {
+                unimplemented!()
+            }
+            fn metadata(&self) -> &Metadata<'_> {
+                unimplemented!()
+            }
+        }
+        static CALLSITE: TestCallsite = TestCallsite;
+
+        const EXPLICIT_META: Metadata<'static> = Metadata::new(
+            "custom_event",
+            "test_target",
+            Level::INFO,
+            Some("src/lib.rs"),
+            Some(10),
+            Some("test"),
+            field::FieldSet::new(&[], crate::identify_callsite!(&CALLSITE)),
+            Kind::EVENT,
+        );
+        assert!(EXPLICIT_META.is_event());
+        assert!(!EXPLICIT_META.is_span());
+        assert!(!EXPLICIT_META.is_synthesized_name());
+
+        const SYNTHESIZED_META: Metadata<'static> = Metadata::new(
+            "event src/lib.rs:10",
+            "test_target",
+            Level::INFO,
+            Some("src/lib.rs"),
+            Some(10),
+            Some("test"),
+            field::FieldSet::new(&[], crate::identify_callsite!(&CALLSITE)),
+            Kind::EVENT.synthesized_name(),
+        );
+        assert!(SYNTHESIZED_META.is_event());
+        assert!(!SYNTHESIZED_META.is_span());
+        assert!(SYNTHESIZED_META.is_synthesized_name());
     }
 }
