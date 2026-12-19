@@ -156,6 +156,51 @@ fn skip() {
     handle.assert_finished();
 }
 
+// Regression test for https://github.com/tokio-rs/tracing/issues/3320
+#[test]
+fn cfg_params() {
+    #[instrument(target = "my_target", level = "debug")]
+    fn my_fn(
+        #[cfg(not(test))] removed: usize,
+        #[cfg(test)] kept: usize,
+        #[cfg(test)]
+        #[cfg(not(test))]
+        removed_too: usize,
+        #[cfg(test)] kept_debug: Option<usize>,
+        (a, b): (usize, usize),
+        #[cfg(not(test))] (c, d): (usize, usize),
+    ) {
+    }
+
+    let span = expect::span()
+        .named("my_fn")
+        .at_level(Level::DEBUG)
+        .with_target("my_target");
+
+    let (subscriber, handle) = subscriber::mock()
+        .new_span(
+            span.clone().with_fields(
+                expect::field("kept")
+                    .with_value(&1usize)
+                    .and(expect::field("kept_debug").with_value(&format_args!("Some(2)")))
+                    .and(expect::field("a").with_value(&format_args!("3")))
+                    .and(expect::field("b").with_value(&format_args!("4")))
+                    .only(),
+            ),
+        )
+        .enter(span.clone())
+        .exit(span.clone())
+        .drop_span(span)
+        .only()
+        .run_with_handle();
+
+    with_default(subscriber, || {
+        my_fn(1, Some(2), (3, 4));
+    });
+
+    handle.assert_finished();
+}
+
 #[test]
 fn generics() {
     #[derive(Debug)]
