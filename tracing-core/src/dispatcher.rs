@@ -142,6 +142,7 @@ use core::{
 use std::{
     cell::{Cell, Ref, RefCell},
     error,
+    vec::Vec,
 };
 
 /// `Dispatch` trace data to a [`Subscriber`].
@@ -183,7 +184,7 @@ enum Kind<T> {
 std::thread_local! {
     static CURRENT_STATE: State = const {
         State {
-            default: RefCell::new(None),
+            default: RefCell::new(Vec::new()),
             can_enter: Cell::new(true),
         }
     };
@@ -210,8 +211,8 @@ static NO_SUBSCRIBER: NoSubscriber = NoSubscriber::new();
 /// The dispatch state of a thread.
 #[cfg(feature = "std")]
 struct State {
-    /// This thread's current default dispatcher.
-    default: RefCell<Option<Dispatch>>,
+    /// This thread's stack of default dispatchers.
+    default: RefCell<Vec<(Arc<AtomicBool>, Dispatch)>>,
     /// Whether or not we can currently begin dispatching a trace event.
     ///
     /// This is set to `false` when functions such as `enter`, `exit`, `event`,
@@ -228,12 +229,13 @@ struct State {
 #[cfg(feature = "std")]
 struct Entered<'a>(&'a State);
 
-/// A guard that resets the current default dispatcher to the prior
-/// default dispatcher when dropped.
+/// A guard that removes its dispatcher from the current thread's default
+/// dispatcher stack when dropped, making the previous default active again
+/// only if this guard was at the top of the stack.
 #[cfg(feature = "std")]
 #[cfg_attr(docsrs, doc(cfg(feature = "std")))]
 #[derive(Debug)]
-pub struct DefaultGuard(Option<Dispatch>);
+pub struct DefaultGuard(Arc<AtomicBool>);
 
 /// Sets this dispatch as the default for the duration of a closure.
 ///
@@ -832,23 +834,27 @@ impl Kind<Weak<dyn Subscriber + Send + Sync>> {
 
 #[cfg(feature = "std")]
 impl State {
-    /// Replaces the current default dispatcher on this thread with the provided
-    /// dispatcher.Any
+    /// Pushes the provided dispatcher onto this thread's default dispatcher
+    /// stack.
     ///
-    /// Dropping the returned `ResetGuard` will reset the default dispatcher to
-    /// the previous value.
+    /// Dropping the returned `DefaultGuard` removes its dispatcher from the
+    /// stack; the previous default becomes active again only if this guard was
+    /// at the top of the stack.
     #[inline]
     fn set_default(new_dispatch: Dispatch) -> DefaultGuard {
-        let prior = CURRENT_STATE
-            .try_with(|state| {
-                state.can_enter.set(true);
-                state.default.replace(Some(new_dispatch))
-            })
-            .ok()
-            .flatten();
+        let dropped = Arc::new(AtomicBool::new(false));
+        let stale = CURRENT_STATE.try_with(|state| {
+            state.can_enter.set(true);
+            let mut stack = state.default.borrow_mut();
+            let stale = drain_dropped(&mut stack);
+            stack.push((dropped.clone(), new_dispatch));
+            stale
+        });
         EXISTS.store(true, Ordering::Release);
         SCOPED_COUNT.fetch_add(1, Ordering::Release);
-        DefaultGuard(prior)
+        let guard = DefaultGuard(dropped);
+        drop(stale);
+        guard
     }
 
     #[inline]
@@ -867,9 +873,18 @@ impl State {
 impl<'a> Entered<'a> {
     #[inline]
     fn current(&self) -> Ref<'a, Dispatch> {
-        let default = self.0.default.borrow();
-        Ref::map(default, |default| match default {
-            Some(default) => default,
+        let mut default = self.0.default.borrow();
+        while matches!(
+            default.last(),
+            Some((dropped, _)) if dropped.load(Ordering::Acquire)
+        ) {
+            drop(default);
+            let popped = self.0.default.borrow_mut().pop();
+            drop(popped);
+            default = self.0.default.borrow();
+        }
+        Ref::map(default, |default| match default.last() {
+            Some((_, default)) => default,
             None => get_global(),
         })
     }
@@ -883,18 +898,41 @@ impl Drop for Entered<'_> {
     }
 }
 
+#[cfg(feature = "std")]
+fn drain_dropped(stack: &mut Vec<(Arc<AtomicBool>, Dispatch)>) -> Vec<Dispatch> {
+    let mut stale = Vec::new();
+    let mut i = 0;
+    while i < stack.len() {
+        if stack[i].0.load(Ordering::Acquire) {
+            stale.push(stack.remove(i).1);
+        } else {
+            i += 1;
+        }
+    }
+    stale
+}
+
 // ===== impl DefaultGuard =====
 
 #[cfg(feature = "std")]
 impl Drop for DefaultGuard {
     #[inline]
     fn drop(&mut self) {
-        // Replace the dispatcher and then drop the old one outside
-        // of the thread-local context. Dropping the dispatch may
-        // lead to the drop of a subscriber which, in the process,
-        // could then also attempt to access the same thread local
-        // state -- causing a clash.
-        let prev = CURRENT_STATE.try_with(|state| state.default.replace(self.0.take()));
+        self.0.store(true, Ordering::Release);
+        // Remove the dispatcher and any stale entries from cross-thread
+        // drops, then drop them outside of the thread-local context.
+        // Dropping the dispatch may lead to the drop of a subscriber
+        // which, in the process, could then also attempt to access the
+        // same thread local state -- causing a clash.
+        let prev = CURRENT_STATE.try_with(|state| {
+            let mut stack = state.default.borrow_mut();
+            let own = stack
+                .iter()
+                .rposition(|(dropped, _)| Arc::ptr_eq(dropped, &self.0))
+                .map(|idx| stack.remove(idx).1);
+            let stale = drain_dropped(&mut stack);
+            (own, stale)
+        });
         SCOPED_COUNT.fetch_sub(1, Ordering::Release);
         drop(prev)
     }
