@@ -6,7 +6,7 @@ name = "tracing-core"
 # - Update doc url in README.md.
 # - Update CHANGELOG.md.
 # - Create "tracing-core-0.1.x" git tag.
-version = "0.1.36"
+version = "0.1.37"
 authors = ["Tokio Contributors <team@tokio.rs>"]
 license = "MIT"
 readme = "README.md"
@@ -22,7 +22,7 @@ categories = [
 ]
 keywords = ["logging", "tracing", "profiling"]
 edition = "2018"
-rust-version = "1.65.0"
+rust-version = "1.71.0"
 
 [features]
 default = ["std", "valuable?/std"]

@@ -45,11 +45,8 @@ use tracing_core::{
 #[cfg(feature = "tracing-log")]
 use tracing_log::NormalizeEvent;
 
-#[cfg(feature = "ansi")]
-use nu_ansi_term::{Color, Style};
-
 mod escape;
-use escape::Escape;
+use escape::EscapeGuard;
 
 #[cfg(feature = "json")]
 mod json;
@@ -310,6 +307,7 @@ pub struct Writer<'writer> {
     writer: &'writer mut dyn fmt::Write,
     // TODO(eliza): add ANSI support
     is_ansi: bool,
+    ansi_sanitization: bool,
 }
 
 /// A [`FormatFields`] implementation that formats fields by calling a function
@@ -400,7 +398,7 @@ pub struct Full;
 /// span context, but other information is abbreviated. The [`Pretty`] logging
 /// format is an extra-verbose, multi-line human-readable logging format
 /// intended for use in development.
-/// 
+///
 /// [`FmtSubscriber`]: super::Subscriber
 #[derive(Debug, Clone)]
 pub struct Format<F = Full, T = SystemTime> {
@@ -412,6 +410,7 @@ pub struct Format<F = Full, T = SystemTime> {
     pub(crate) display_level: bool,
     pub(crate) display_thread_id: bool,
     pub(crate) display_thread_name: bool,
+    pub(crate) pad_thread_name: bool,
     pub(crate) display_filename: bool,
     pub(crate) display_line_number: bool,
 }
@@ -441,12 +440,20 @@ impl<'writer> Writer<'writer> {
         Self {
             writer: writer as &mut dyn fmt::Write,
             is_ansi: false,
+            ansi_sanitization: true,
         }
     }
 
     // TODO(eliza): consider making this a public API?
     pub(crate) fn with_ansi(self, is_ansi: bool) -> Self {
         Self { is_ansi, ..self }
+    }
+
+    pub(crate) fn with_ansi_sanitization(self, ansi_sanitization: bool) -> Self {
+        Self {
+            ansi_sanitization,
+            ..self
+        }
     }
 
     /// Return a new [`Writer`] that mutably borrows [`self`].
@@ -456,9 +463,11 @@ impl<'writer> Writer<'writer> {
     /// to still be used once that function returns.
     pub fn by_ref(&mut self) -> Writer<'_> {
         let is_ansi = self.is_ansi;
+        let ansi_sanitization = self.ansi_sanitization;
         Writer {
             writer: self as &mut dyn fmt::Write,
             is_ansi,
+            ansi_sanitization,
         }
     }
 
@@ -531,37 +540,42 @@ impl<'writer> Writer<'writer> {
         self.is_ansi
     }
 
+    /// Returns `true` if ANSI escape codes should be sanitized.
+    pub fn sanitizes_ansi_escapes(&self) -> bool {
+        self.ansi_sanitization
+    }
+
     pub(in crate::fmt::format) fn bold(&self) -> Style {
         #[cfg(feature = "ansi")]
         {
             if self.is_ansi {
-                return Style::new().bold();
+                return Style::BOLD;
             }
         }
 
-        Style::new()
+        Style::PLAIN
     }
 
     pub(in crate::fmt::format) fn dimmed(&self) -> Style {
         #[cfg(feature = "ansi")]
         {
             if self.is_ansi {
-                return Style::new().dimmed();
+                return Style::DIMMED;
             }
         }
 
-        Style::new()
+        Style::PLAIN
     }
 
     pub(in crate::fmt::format) fn italic(&self) -> Style {
         #[cfg(feature = "ansi")]
         {
             if self.is_ansi {
-                return Style::new().italic();
+                return Style::ITALIC;
             }
         }
 
-        Style::new()
+        Style::PLAIN
     }
 }
 
@@ -587,6 +601,7 @@ impl fmt::Debug for Writer<'_> {
         f.debug_struct("Writer")
             .field("writer", &format_args!("<&mut dyn fmt::Write>"))
             .field("is_ansi", &self.is_ansi)
+            .field("ansi_sanitization", &self.ansi_sanitization)
             .finish()
     }
 }
@@ -604,6 +619,7 @@ impl Default for Format<Full, SystemTime> {
             display_level: true,
             display_thread_id: false,
             display_thread_name: false,
+            pad_thread_name: true,
             display_filename: false,
             display_line_number: false,
         }
@@ -624,6 +640,7 @@ impl<F, T> Format<F, T> {
             display_level: self.display_level,
             display_thread_id: self.display_thread_id,
             display_thread_name: self.display_thread_name,
+            pad_thread_name: self.pad_thread_name,
             display_filename: self.display_filename,
             display_line_number: self.display_line_number,
         }
@@ -663,6 +680,7 @@ impl<F, T> Format<F, T> {
             display_level: self.display_level,
             display_thread_id: self.display_thread_id,
             display_thread_name: self.display_thread_name,
+            pad_thread_name: self.pad_thread_name,
             display_filename: true,
             display_line_number: true,
         }
@@ -694,6 +712,7 @@ impl<F, T> Format<F, T> {
             display_level: self.display_level,
             display_thread_id: self.display_thread_id,
             display_thread_name: self.display_thread_name,
+            pad_thread_name: self.pad_thread_name,
             display_filename: self.display_filename,
             display_line_number: self.display_line_number,
         }
@@ -723,6 +742,7 @@ impl<F, T> Format<F, T> {
             display_level: self.display_level,
             display_thread_id: self.display_thread_id,
             display_thread_name: self.display_thread_name,
+            pad_thread_name: self.pad_thread_name,
             display_filename: self.display_filename,
             display_line_number: self.display_line_number,
         }
@@ -739,6 +759,7 @@ impl<F, T> Format<F, T> {
             display_level: self.display_level,
             display_thread_id: self.display_thread_id,
             display_thread_name: self.display_thread_name,
+            pad_thread_name: self.pad_thread_name,
             display_filename: self.display_filename,
             display_line_number: self.display_line_number,
         }
@@ -782,10 +803,50 @@ impl<F, T> Format<F, T> {
     /// Sets whether or not the [name] of the current thread is displayed
     /// when formatting events.
     ///
+    /// To control whether or not the displayed thread names are padded with
+    /// extra whitespace for alignment, see the [`with_thread_names_padding`] method.
+    ///
     /// [name]: std::thread#naming-threads
+    /// [`with_thread_names_padding`]: Self::with_thread_names_padding
     pub fn with_thread_names(self, display_thread_name: bool) -> Format<F, T> {
         Format {
             display_thread_name,
+            ..self
+        }
+    }
+
+    /// Sets whether or not the length of the [name] of the current thread is padded.
+    ///
+    /// If this is `true`, the formatter will track the length of the longest
+    /// thread name that has been displayed, and pad any shorter thread
+    /// names so that the thread name is always aligned with that many
+    /// characters. If this is `false`, no additional whitespace will be added
+    /// when displaying thread names.
+    ///
+    /// By default, thread names will be padded.
+    /// This setting only has an effect if [`with_thread_names`] is `true`.
+    ///
+    /// # Examples
+    ///
+    /// If this is `true`:
+    /// ```text
+    /// INFO main target: message
+    /// INFO actix-rt|system:0|arbiter:1 target: message
+    /// INFO main                        target: message
+    /// ```
+    ///
+    /// If this is `false`:
+    /// ```text
+    /// INFO main target: message
+    /// INFO actix-rt|system:0|arbiter:1 target: message
+    /// INFO main target: message
+    /// ```
+    ///
+    /// [name]: std::thread#naming-threads
+    /// [`with_thread_names`]: Self::with_thread_names
+    pub fn with_thread_names_padding(self, pad_thread_name: bool) -> Format<F, T> {
+        Format {
+            pad_thread_name,
             ..self
         }
     }
@@ -837,8 +898,8 @@ impl<F, T> Format<F, T> {
         #[cfg(feature = "ansi")]
         {
             if writer.has_ansi_escapes() {
-                let style = Style::new().dimmed();
-                write!(writer, "{}", style.prefix())?;
+                let style = Style::DIMMED;
+                writer.write_str(style.prefix())?;
 
                 // If getting the timestamp failed, don't bail --- only bail on
                 // formatting errors.
@@ -846,8 +907,8 @@ impl<F, T> Format<F, T> {
                     writer.write_str("<unknown time>")?;
                 }
 
-                write!(writer, "{} ", style.suffix())?;
-                return Ok(());
+                writer.write_str(style.suffix())?;
+                return writer.write_char(' ');
             }
         }
 
@@ -949,7 +1010,11 @@ where
             let current_thread = std::thread::current();
             match current_thread.name() {
                 Some(name) => {
-                    write!(writer, "{} ", FmtThreadName::new(name))?;
+                    write!(
+                        writer,
+                        "{} ",
+                        FmtThreadName::new(name, self.pad_thread_name)
+                    )?;
                 }
                 // fall-back to thread id when name is absent and ids are not enabled
                 None if !self.display_thread_id => {
@@ -1077,7 +1142,11 @@ where
             let current_thread = std::thread::current();
             match current_thread.name() {
                 Some(name) => {
-                    write!(writer, "{} ", FmtThreadName::new(name))?;
+                    write!(
+                        writer,
+                        "{} ",
+                        FmtThreadName::new(name, self.pad_thread_name)
+                    )?;
                 }
                 // fall-back to thread id when name is absent and ids are not enabled
                 None if !self.display_thread_id => {
@@ -1257,23 +1326,24 @@ impl field::Visit for DefaultVisitor<'_> {
     }
 
     fn record_error(&mut self, field: &Field, value: &(dyn std::error::Error + 'static)) {
+        let sanitize = self.writer.sanitizes_ansi_escapes();
         if let Some(source) = value.source() {
             let italic = self.writer.italic();
             self.record_debug(
                 field,
                 &format_args!(
                     "{} {}{}{}{}",
-                    Escape(&format_args!("{}", value)),
+                    EscapeGuard::new(format_args!("{}", value), sanitize),
                     italic.paint(field.name()),
                     italic.paint(".sources"),
                     self.writer.dimmed().paint("="),
-                    ErrorSourceList(source)
+                    ErrorSourceList::new(source, sanitize)
                 ),
             )
         } else {
             self.record_debug(
                 field,
-                &format_args!("{}", Escape(&format_args!("{}", value))),
+                &format_args!("{}", EscapeGuard::new(format_args!("{}", value), sanitize)),
             )
         }
     }
@@ -1298,7 +1368,11 @@ impl field::Visit for DefaultVisitor<'_> {
         self.result = match name {
             "message" => {
                 // Escape ANSI characters to prevent malicious patterns (e.g., terminal injection attacks)
-                write!(self.writer, "{:?}", Escape(value))
+                write!(
+                    self.writer,
+                    "{:?}",
+                    EscapeGuard::new(value, self.writer.sanitizes_ansi_escapes())
+                )
             }
             name if name.starts_with("r#") => write!(
                 self.writer,
@@ -1331,14 +1405,29 @@ impl crate::field::VisitFmt for DefaultVisitor<'_> {
 }
 
 /// Renders an error into a list of sources, *including* the error.
-struct ErrorSourceList<'a>(&'a (dyn std::error::Error + 'static));
+struct ErrorSourceList<'a> {
+    error: &'a (dyn std::error::Error + 'static),
+    ansi_sanitization: bool,
+}
+
+impl<'a> ErrorSourceList<'a> {
+    fn new(error: &'a (dyn std::error::Error + 'static), ansi_sanitization: bool) -> Self {
+        Self {
+            error,
+            ansi_sanitization,
+        }
+    }
+}
 
 impl Display for ErrorSourceList<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut list = f.debug_list();
-        let mut curr = Some(self.0);
+        let mut curr = Some(self.error);
         while let Some(curr_err) = curr {
-            list.entry(&Escape(&format_args!("{}", curr_err)));
+            list.entry(&EscapeGuard::new(
+                format_args!("{}", curr_err),
+                self.ansi_sanitization,
+            ));
             curr = curr_err.source();
         }
         list.finish()
@@ -1375,11 +1464,11 @@ where
         #[cfg(feature = "ansi")]
         {
             if self.ansi {
-                return Style::new().bold();
+                return Style::BOLD;
             }
         }
 
-        Style::new()
+        Style::PLAIN
     }
 }
 
@@ -1411,39 +1500,64 @@ where
     }
 }
 
-#[cfg(not(feature = "ansi"))]
-struct Style;
+#[derive(Clone, Copy)]
+struct Style(&'static str);
 
-#[cfg(not(feature = "ansi"))]
 impl Style {
-    fn new() -> Self {
-        Style
+    const PLAIN: Self = Self("");
+
+    #[cfg(feature = "ansi")]
+    const BOLD: Self = Self("\x1b[1m");
+
+    #[cfg(feature = "ansi")]
+    const DIMMED: Self = Self("\x1b[2m");
+
+    #[cfg(feature = "ansi")]
+    const ITALIC: Self = Self("\x1b[3m");
+
+    fn paint<T: fmt::Display>(self, value: T) -> Painted<T> {
+        Painted { style: self, value }
     }
 
-    fn bold(self) -> Self {
-        self
+    fn prefix(self) -> &'static str {
+        self.0
     }
 
-    fn paint(&self, d: impl fmt::Display) -> impl fmt::Display {
-        d
+    fn suffix(self) -> &'static str {
+        if self.0.is_empty() {
+            ""
+        } else {
+            "\x1b[0m"
+        }
     }
+}
 
-    fn prefix(&self) -> impl fmt::Display {
-        ""
-    }
+struct Painted<T> {
+    style: Style,
+    value: T,
+}
 
-    fn suffix(&self) -> impl fmt::Display {
-        ""
+impl<T: fmt::Display> fmt::Display for Painted<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let prefix = self.style.prefix();
+        if prefix.is_empty() {
+            return self.value.fmt(f);
+        }
+
+        f.write_str(prefix)?;
+        self.value.fmt(f)?;
+        f.write_str(self.style.suffix())
     }
 }
 
 struct FmtThreadName<'a> {
     name: &'a str,
+    pad: bool,
 }
 
 impl<'a> FmtThreadName<'a> {
-    pub(crate) fn new(name: &'a str) -> Self {
-        Self { name }
+    pub(crate) fn new(name: &'a str, pad: bool) -> Self {
+        Self { name, pad }
     }
 }
 
@@ -1456,27 +1570,31 @@ impl fmt::Display for FmtThreadName<'_> {
 
         // Track the longest thread name length we've seen so far in an atomic,
         // so that it can be updated by any thread.
-        static MAX_LEN: AtomicUsize = AtomicUsize::new(0);
-        let len = self.name.len();
-        // Snapshot the current max thread name length.
-        let mut max_len = MAX_LEN.load(Relaxed);
+        if self.pad {
+            static MAX_LEN: AtomicUsize = AtomicUsize::new(0);
+            let len = self.name.len();
+            // Snapshot the current max thread name length.
+            let mut max_len = MAX_LEN.load(Relaxed);
 
-        while len > max_len {
-            // Try to set a new max length, if it is still the value we took a
-            // snapshot of.
-            match MAX_LEN.compare_exchange(max_len, len, AcqRel, Acquire) {
-                // We successfully set the new max value
-                Ok(_) => break,
-                // Another thread set a new max value since we last observed
-                // it! It's possible that the new length is actually longer than
-                // ours, so we'll loop again and check whether our length is
-                // still the longest. If not, we'll just use the newer value.
-                Err(actual) => max_len = actual,
+            while len > max_len {
+                // Try to set a new max length, if it is still the value we took a
+                // snapshot of.
+                match MAX_LEN.compare_exchange(max_len, len, AcqRel, Acquire) {
+                    // We successfully set the new max value
+                    Ok(_) => break,
+                    // Another thread set a new max value since we last observed
+                    // it! It's possible that the new length is actually longer than
+                    // ours, so we'll loop again and check whether our length is
+                    // still the longest. If not, we'll just use the newer value.
+                    Err(actual) => max_len = actual,
+                }
             }
-        }
 
-        // pad thread name using `max_len`
-        write!(f, "{:>width$}", self.name, width = max_len)
+            // pad thread name using `max_len`
+            write!(f, "{:>width$}", self.name, width = max_len)
+        } else {
+            write!(f, "{}", self.name)
+        }
     }
 }
 
@@ -1522,11 +1640,11 @@ impl fmt::Display for FmtLevel<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         if self.ansi {
             match *self.level {
-                Level::TRACE => write!(f, "{}", Color::Purple.paint(TRACE_STR)),
-                Level::DEBUG => write!(f, "{}", Color::Blue.paint(DEBUG_STR)),
-                Level::INFO => write!(f, "{}", Color::Green.paint(INFO_STR)),
-                Level::WARN => write!(f, "{}", Color::Yellow.paint(WARN_STR)),
-                Level::ERROR => write!(f, "{}", Color::Red.paint(ERROR_STR)),
+                Level::TRACE => Style("\x1b[35m").paint(TRACE_STR).fmt(f),
+                Level::DEBUG => Style("\x1b[34m").paint(DEBUG_STR).fmt(f),
+                Level::INFO => Style("\x1b[32m").paint(INFO_STR).fmt(f),
+                Level::WARN => Style("\x1b[33m").paint(WARN_STR).fmt(f),
+                Level::ERROR => Style("\x1b[31m").paint(ERROR_STR).fmt(f),
             }
         } else {
             match *self.level {
@@ -1601,7 +1719,7 @@ impl<F> fmt::Debug for FieldFnVisitor<'_, F> {
 /// Configures what points in the span lifecycle are logged as events.
 ///
 /// See also [`with_span_events`].
-/// 
+///
 /// [`with_span_events`]: super::SubscriberBuilder::with_span_events
 #[derive(Clone, Eq, PartialEq, Ord, PartialOrd)]
 pub struct FmtSpan(u8);
@@ -1761,6 +1879,7 @@ pub(super) mod test {
         borrow::ToOwned,
         format,
         string::{String, ToString},
+        vec::Vec,
     };
     use tracing::{
         self,
@@ -1777,6 +1896,49 @@ pub(super) mod test {
     impl FormatTime for MockTime {
         fn format_time(&self, w: &mut Writer<'_>) -> fmt::Result {
             write!(w, "fake time")
+        }
+    }
+
+    #[cfg(feature = "ansi")]
+    #[test]
+    fn level_colors() {
+        for (level, plain, styled) in [
+            (Level::TRACE, "TRACE", "\x1b[35mTRACE\x1b[0m"),
+            (Level::DEBUG, "DEBUG", "\x1b[34mDEBUG\x1b[0m"),
+            (Level::INFO, " INFO", "\x1b[32m INFO\x1b[0m"),
+            (Level::WARN, " WARN", "\x1b[33m WARN\x1b[0m"),
+            (Level::ERROR, "ERROR", "\x1b[31mERROR\x1b[0m"),
+        ] {
+            assert_eq!(FmtLevel::new(&level, false).to_string(), plain);
+            assert_eq!(FmtLevel::new(&level, true).to_string(), styled);
+        }
+    }
+
+    #[test]
+    fn painted_writes_whole_escape_sequences() {
+        #[derive(Default)]
+        struct Writes(Vec<String>);
+
+        impl fmt::Write for Writes {
+            fn write_str(&mut self, s: &str) -> fmt::Result {
+                self.0.push(s.to_owned());
+                Ok(())
+            }
+        }
+
+        let mut writes = Writes::default();
+        write!(writes, "{}", Style::PLAIN.paint("text")).unwrap();
+        assert_eq!(writes.0, ["text"]);
+
+        #[cfg(feature = "ansi")]
+        for (style, prefix) in [
+            (Style::BOLD, "\x1b[1m"),
+            (Style::DIMMED, "\x1b[2m"),
+            (Style::ITALIC, "\x1b[3m"),
+        ] {
+            writes.0.clear();
+            write!(writes, "{}", style.paint("text")).unwrap();
+            assert_eq!(writes.0, [prefix, "text", "\x1b[0m"]);
         }
     }
 
@@ -2020,6 +2182,35 @@ pub(super) mod test {
 
     mod default {
         use super::*;
+
+        #[cfg(feature = "ansi")]
+        #[test]
+        fn styles_span_and_event_fields() {
+            let make_writer = MockMakeWriter::default();
+            let subscriber = crate::fmt::Subscriber::builder()
+                .with_writer(make_writer.clone())
+                .without_time()
+                .with_level(false)
+                .with_target(false)
+                .with_ansi(true)
+                .finish();
+
+            with_default(subscriber, || {
+                let span = tracing::info_span!("span", id = 1);
+                let _enter = span.enter();
+                tracing::info!(count = 2, "hello");
+            });
+
+            assert_eq!(
+                make_writer.get_string(),
+                concat!(
+                    "\x1b[1mspan\x1b[0m\x1b[1m{\x1b[0m",
+                    "\x1b[3mid\x1b[0m\x1b[2m=\x1b[0m1",
+                    "\x1b[1m}\x1b[0m\x1b[2m:\x1b[0m ",
+                    "hello \x1b[3mcount\x1b[0m\x1b[2m=\x1b[0m2\n",
+                ),
+            );
+        }
 
         #[test]
         fn with_thread_ids() {

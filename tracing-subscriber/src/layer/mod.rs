@@ -911,7 +911,8 @@ where
     /// notified about certain events but do not wish to globally disable them
     /// should ignore those events in their [on_event][Self::on_event].
     ///
-    /// </pre></div>
+    /// </pre>
+    /// </div>
     ///
     /// See [the trait-level documentation] for more information on filtering
     /// with `Layer`s.
@@ -1430,7 +1431,7 @@ feature! {
         /// multiple invocations of this method. However, note that changes in the
         /// maximum level will **only** be reflected after the callsite [`Interest`]
         /// cache is rebuilt, by calling the
-        /// [`tracing_core::callsite::rebuild_interest_cache`][rebuild] function.
+        /// [`tracing_core::callsite::rebuild_interest_cache`] function.
         /// Therefore, if the `Filter will change the value returned by this
         /// method, it is responsible for ensuring that
         /// [`rebuild_interest_cache`][rebuild] is called after the value of the max
@@ -1565,6 +1566,13 @@ where
     fn on_layer(&mut self, subscriber: &mut S) {
         if let Some(ref mut layer) = self {
             layer.on_layer(subscriber)
+        }
+    }
+
+    #[inline]
+    fn on_register_dispatch(&self, subscriber: &Dispatch) {
+        if let Some(ref layer) = self {
+            layer.on_register_dispatch(subscriber);
         }
     }
 
@@ -1782,6 +1790,12 @@ feature! {
         fn on_layer(&mut self, subscriber: &mut S) {
             for l in self {
                 l.on_layer(subscriber);
+            }
+        }
+
+        fn on_register_dispatch(&self, subscriber: &Dispatch) {
+            for l in self {
+                l.on_register_dispatch(subscriber);
             }
         }
 

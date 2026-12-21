@@ -101,13 +101,13 @@ impl Parse for InstrumentArgs {
                 let target = input.parse::<StrArg<kw::target>>()?.value;
                 args.target = Some(target);
             } else if lookahead.peek(kw::parent) {
-                if args.target.is_some() {
+                if args.parent.is_some() {
                     return Err(input.error("expected only a single `parent` argument"));
                 }
                 let parent = input.parse::<ExprArg<kw::parent>>()?;
                 args.parent = Some(parent.value);
             } else if lookahead.peek(kw::follows_from) {
-                if args.target.is_some() {
+                if args.follows_from.is_some() {
                     return Err(input.error("expected only a single `follows_from` argument"));
                 }
                 let follows_from = input.parse::<ExprArg<kw::follows_from>>()?;
@@ -171,6 +171,13 @@ impl EventArgs {
     }
 }
 
+#[cfg(all(tracing_unstable, feature = "valuable"))]
+const FORMATTING_MODE_ERR: &str =
+    "unknown event formatting mode, expected either `Debug`, `Valuable` or `Display`";
+#[cfg(not(all(tracing_unstable, feature = "valuable")))]
+const FORMATTING_MODE_ERR: &str =
+    "unknown event formatting mode, expected either `Debug` or `Display`";
+
 impl Parse for EventArgs {
     fn parse(input: ParseStream<'_>) -> syn::Result<Self> {
         if !input.peek(syn::token::Paren) {
@@ -179,28 +186,26 @@ impl Parse for EventArgs {
         let content;
         let _ = syn::parenthesized!(content in input);
         let mut result = Self::default();
-        let mut parse_one_arg =
-            || {
-                let lookahead = content.lookahead1();
-                if lookahead.peek(kw::level) {
-                    if result.level.is_some() {
-                        return Err(content.error("expected only a single `level` argument"));
-                    }
-                    result.level = Some(content.parse()?);
-                } else if result.mode != FormatMode::default() {
-                    return Err(content.error("expected only a single format argument"));
-                } else if let Some(ident) = content.parse::<Option<Ident>>()? {
-                    match ident.to_string().as_str() {
-                        "Debug" => result.mode = FormatMode::Debug,
-                        "Display" => result.mode = FormatMode::Display,
-                        _ => return Err(syn::Error::new(
-                            ident.span(),
-                            "unknown event formatting mode, expected either `Debug` or `Display`",
-                        )),
-                    }
+        let mut parse_one_arg = || {
+            let lookahead = content.lookahead1();
+            if lookahead.peek(kw::level) {
+                if result.level.is_some() {
+                    return Err(content.error("expected only a single `level` argument"));
                 }
-                Ok(())
-            };
+                result.level = Some(content.parse()?);
+            } else if result.mode != FormatMode::default() {
+                return Err(content.error("expected only a single format argument"));
+            } else if let Some(ident) = content.parse::<Option<Ident>>()? {
+                match ident.to_string().as_str() {
+                    "Debug" => result.mode = FormatMode::Debug,
+                    "Display" => result.mode = FormatMode::Display,
+                    #[cfg(all(tracing_unstable, feature = "valuable"))]
+                    "Valuable" => result.mode = FormatMode::Valuable,
+                    _ => return Err(syn::Error::new(ident.span(), FORMATTING_MODE_ERR)),
+                }
+            }
+            Ok(())
+        };
         parse_one_arg()?;
         if !content.is_empty() {
             if content.lookahead1().peek(Token![,]) {
@@ -301,6 +306,8 @@ pub(crate) enum FormatMode {
     Default,
     Display,
     Debug,
+    #[cfg(all(tracing_unstable, feature = "valuable"))]
+    Valuable,
 }
 
 #[derive(Clone, Debug)]

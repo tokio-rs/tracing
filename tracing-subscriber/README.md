@@ -1,4 +1,4 @@
-![Tracing — Structured, application-level diagnostics][splash]
+444racing — Structured, application-level diagnostics][splash]
 
 [splash]: https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/splash.svg
 
@@ -29,9 +29,9 @@ application authors using `tracing` to instrument their applications.
 [tracing]: https://github.com/tokio-rs/tracing/tree/main/tracing
 [tracing-fmt]: https://github.com/tokio-rs/tracing/tree/main/tracing-subscriber
 [crates-badge]: https://img.shields.io/crates/v/tracing-subscriber.svg
-[crates-url]: https://crates.io/crates/tracing-subscriber/0.3.22
+[crates-url]: https://crates.io/crates/tracing-subscriber/0.3.24
 [docs-badge]: https://docs.rs/tracing-subscriber/badge.svg
-[docs-url]: https://docs.rs/tracing-subscriber/0.3.22
+[docs-url]: https://docs.rs/tracing-subscriber/0.3.24
 [docs-v0.2.x-badge]: https://img.shields.io/badge/docs-v0.2.x-blue
 [docs-v0.2.x-url]: https://tracing.rs/tracing_subscriber
 [mit-badge]: https://img.shields.io/badge/license-MIT-blue.svg
@@ -42,14 +42,14 @@ application authors using `tracing` to instrument their applications.
 [discord-url]: https://discord.gg/EeF3cQw
 [maint-badge]: https://img.shields.io/badge/maintenance-experimental-blue.svg
 
-*Compiler support: [requires `rustc` 1.65+][msrv]*
+*Compiler support: [requires `rustc` 1.71+][msrv]*
 
 [msrv]: #supported-rust-versions
 
 ## Supported Rust Versions
 
 Tracing is built against the latest stable release. The minimum supported
-version is 1.65. The current Tracing version is not guaranteed to build on Rust
+version is 1.71. The current Tracing version is not guaranteed to build on Rust
 versions earlier than the minimum supported version.
 
 Tracing follows the same compiler support policies as the rest of the Tokio

@@ -6,7 +6,7 @@
 //!
 //! Note that this macro is also re-exported by the main `tracing` crate.
 //!
-//! *Compiler support: [requires `rustc` 1.65+][msrv]*
+//! *Compiler support: [requires `rustc` 1.71+][msrv]*
 //!
 //! [msrv]: #supported-rust-versions
 //!
@@ -41,7 +41,7 @@
 //! ## Supported Rust Versions
 //!
 //! Tracing is built against the latest stable release. The minimum supported
-//! version is 1.65. The current Tracing version is not guaranteed to build on
+//! version is 1.71. The current Tracing version is not guaranteed to build on
 //! Rust versions earlier than the minimum supported version.
 //!
 //! Tracing follows the same compiler support policies as the rest of the Tokio
@@ -51,6 +51,18 @@
 //! increased past 1.66, three minor versions prior. Increasing the minimum
 //! supported compiler version is not considered a semver breaking change as
 //! long as doing so complies with this policy.
+//!
+//! ## Experimental features
+//!
+//! The [`#[instrument]`][instrument] attribute supports the experimental
+//! `valuable` cargo feature to allow recording both the return value and the
+//! error values returned in the [`variant@Result::Err`] variant using the
+//! [valuable::Valuable][`Valuable`] trait. To take advantage of this feature
+//! you also need to enable [unstable features] of the [`tracing`] crate.
+//!
+//! [`Valuable`]: https://docs.rs/valuable/latest/valuable/trait.Valuable.html
+//! [unstable features]:
+//! https://docs.rs/tracing/latest/tracing/index.html#unstable-features
 //!
 #![doc(
     html_logo_url = "https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/logo-type.png",
@@ -67,7 +79,6 @@
     dead_code,
     improper_ctypes,
     non_shorthand_field_patterns,
-    no_mangle_generic_items,
     overflowing_literals,
     path_statements,
     patterns_in_fns_without_body,
@@ -85,7 +96,7 @@ use quote::TokenStreamExt;
 use quote::{quote, ToTokens};
 use syn::parse::{Parse, ParseStream};
 use syn::token::Brace;
-use syn::{Attribute, ItemFn, Signature, Visibility};
+use syn::{Attribute, FnModifiers, ItemFn, Signature, Visibility};
 
 mod attr;
 mod expand;
@@ -465,6 +476,22 @@ mod expand;
 /// }
 /// ```
 ///
+/// If the experimental support for the [`valuable`] crate is enabled using the `valuable` cargo
+/// feature, and the return type implements the [`Valuable` trait] it can be recorded using the
+/// [`tracing::field::valuable`] implementation, by writing `ret(Valuable)`:
+///
+/// ```
+/// # #[cfg(all(tracing_unstable, feature = "valuable"))] {
+/// # use tracing_attributes::instrument;
+/// #[instrument(ret(Valuable))]
+/// fn my_function() -> i32 {
+///     42
+/// }
+/// # }
+/// ```
+/// **Note**: To enable support for [`valuable`] you must first enable unstable tracing features.
+/// See [unstable features] documentation of the `tracing` crate.
+///
 /// If the function returns a `Result<T, E>` and `E` implements `std::fmt::Display`, adding
 /// `err` or `err(Display)` will emit error events when the function returns `Err`:
 ///
@@ -500,6 +527,23 @@ mod expand;
 ///     Ok(())
 /// }
 /// ```
+///
+/// For error values that implement the [`Valuable` trait] it is also possible to record them as a
+/// [`Valuable` trait] using the experimental [`valuable`] support by writing `err(Valuable)`:
+///
+/// ```
+/// # #[cfg(all(tracing_unstable, feature = "valuable"))] {
+/// # use tracing_attributes::instrument;
+/// # use std::error::Error;
+/// #[instrument(err(Valuable))]
+/// fn my_function(arg: usize) -> Result<(), &'static dyn Error> {
+///     Ok(())
+/// }
+/// # }
+/// ```
+///
+/// **Note**: this requires enabling both the `valuable` cargo feature and [unstable features]
+/// of the `tracing` crate.
 ///
 /// If a `target` is specified, both the `ret` and `err` arguments will emit outputs to
 /// the declared target (or the default channel if `target` is not specified).
@@ -572,6 +616,10 @@ mod expand;
 /// [`Level`]: https://docs.rs/tracing/latest/tracing/struct.Level.html
 /// [`Level::TRACE`]: https://docs.rs/tracing/latest/tracing/struct.Level.html#associatedconstant.TRACE
 /// [`Level::ERROR`]: https://docs.rs/tracing/latest/tracing/struct.Level.html#associatedconstant.ERROR
+/// [unstable features]: https://docs.rs/tracing/latest/tracing/#unstable-features
+/// [`valuable`]: https://docs.rs/valuable/latest/valuable/
+/// [`Valuable` trait]: https://docs.rs/valuable/latest/valuable/trait.Valuable.html
+/// [`tracing::field::valuable`]: https://docs.rs/tracing/latest/tracing/field/fn.valuable.html
 #[proc_macro_attribute]
 pub fn instrument(
     args: proc_macro::TokenStream,
@@ -642,6 +690,8 @@ struct MaybeItemFn {
     sig: Signature,
     brace_token: Brace,
     block: TokenStream,
+    #[allow(dead_code)]
+    modifiers: FnModifiers,
 }
 
 impl MaybeItemFn {
@@ -675,6 +725,7 @@ impl Parse for MaybeItemFn {
             sig,
             brace_token,
             block,
+            modifiers: FnModifiers::default(), // TODO: do we need to parse these instead?
         })
     }
 }
@@ -686,6 +737,7 @@ impl From<ItemFn> for MaybeItemFn {
             vis,
             sig,
             block,
+            modifiers,
         }: ItemFn,
     ) -> Self {
         let (outer_attrs, inner_attrs) = attrs
@@ -700,6 +752,7 @@ impl From<ItemFn> for MaybeItemFn {
             sig,
             brace_token: block.brace_token,
             block: block_tokens,
+            modifiers,
         }
     }
 }

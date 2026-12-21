@@ -1,6 +1,6 @@
 [package]
 name = "tracing-serde"
-version = "0.2.0"
+version = "0.2.1"
 authors = ["Tokio Contributors <team@tokio.rs>"]
 license = "MIT"
 edition = "2018"
@@ -16,7 +16,7 @@ categories = [
     "encoding",
 ]
 keywords = ["logging", "tracing", "serialization"]
-rust-version = "1.65.0"
+rust-version = "1.71.0"
 
 [features]
 valuable = ["valuable_crate", "valuable-serde", "tracing-core/valuable"]

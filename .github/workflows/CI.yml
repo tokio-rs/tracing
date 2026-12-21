@@ -121,7 +121,7 @@ jobs:
       shell: bash
 
   check-msrv:
-    # Run `cargo check` on our minimum supported Rust version (1.65.0). This
+    # Run `cargo check` on our minimum supported Rust version (1.71.0). This
     # checks with minimal versions; maximal versions are checked above.
     name: "cargo check (+MSRV -Zminimal-versions)"
     needs: check
@@ -143,7 +143,7 @@ jobs:
         - tracing-tower
         - tracing
         toolchain:
-        - 1.65.0
+        - 1.71.0
         - stable
     steps:
     - uses: actions/checkout@v4
@@ -231,6 +231,25 @@ jobs:
     - name: Run doctests
       run: cargo test --doc --workspace
 
+  docs:
+    name: cargo doc build
+    needs: check
+    runs-on: ubuntu-latest
+    env:
+      RUSTDOCFLAGS: >-
+        -D warnings
+        --force-warn rustdoc::redundant-explicit-links
+        --force-warn renamed-and-removed-lints
+        --cfg docsrs
+        --cfg tracing_unstable
+      RUSTFLAGS: --cfg tracing_unstable
+    steps:
+    - uses: actions/checkout@v4
+    - name: install Rust nightly
+      uses: dtolnay/rust-toolchain@nightly
+    - name: Build docs
+      run: cargo doc --no-deps --all-features
+
   test-build-wasm:
     name: build tests (wasm)
     needs: check
@@ -269,10 +288,10 @@ jobs:
         - tracing
     steps:
     - uses: actions/checkout@v4
-    - name: Install Rust 1.81
+    - name: Install Rust 1.85
       uses: dtolnay/rust-toolchain@stable
       with:
-        toolchain: 1.81
+        toolchain: 1.85
         target: wasm32-unknown-unknown
     - name: install test runner for wasm
       uses: taiki-e/install-action@wasm-pack
@@ -326,5 +345,6 @@ jobs:
       - test-build-wasm
       - test-wasm
       - test-features-stable
+      - docs
     steps:
       - run: exit 0

@@ -37,7 +37,7 @@ pub(crate) fn gen_function<'a, B: ToTokens + 'a>(
     let Signature {
         output,
         inputs: params,
-        unsafety,
+        safety,
         asyncness,
         constness,
         abi,
@@ -84,8 +84,39 @@ pub(crate) fn gen_function<'a, B: ToTokens + 'a>(
             return __tracing_attr_fake_return;
         }
     };
+    // The body of an `async fn` ends up inside an `async move` block. A `mut`
+    // parameter captured by that block keeps the lifetimes from the signature,
+    // so assigning a reference to a local into it fails to compile with
+    // "borrowed data escapes outside of async block". Declare the parameter
+    // without `mut` and rebind it as a local of the block instead, which lets
+    // the compiler pick lifetimes the same way it does for an uninstrumented
+    // `async fn`.
+    let mut params = params.clone();
+    let mut rebind_params = Vec::new();
+    if asyncness.is_some() {
+        for param in params.iter_mut() {
+            if let FnArg::Typed(PatType { pat, .. }) = param {
+                if let Pat::Ident(PatIdent {
+                    by_ref: None,
+                    mutability: mutability @ Some(_),
+                    subpat: None,
+                    ident,
+                    ..
+                }) = &mut **pat
+                {
+                    let mutability = mutability.take();
+                    rebind_params.push(quote_spanned! {ident.span()=>
+                        let #mutability #ident = #ident;
+                    });
+                }
+            }
+        }
+    }
+    let params = &params;
+
     let block = quote! {
         {
+            #(#rebind_params)*
             #fake_return_edge
             { #block }
         }
@@ -102,7 +133,7 @@ pub(crate) fn gen_function<'a, B: ToTokens + 'a>(
 
     let mut result = quote!(
         #(#outer_attrs) *
-        #vis #constness #asyncness #unsafety #abi #fn_token #ident
+        #vis #constness #asyncness #safety #abi #fn_token #ident
         #lt_token #gen_params #gt_token
     );
 
@@ -275,6 +306,10 @@ fn gen_block<B: ToTokens>(
                 FormatMode::Debug => Some(quote!(
                     ::tracing::event!(target: #target, #level_tokens, error = ?e)
                 )),
+                #[cfg(all(tracing_unstable, feature = "valuable"))]
+                FormatMode::Valuable => Some(quote!(::tracing::event!(
+                    target: #target, #level_tokens, error = ::tracing::field::valuable(&e),
+                ))),
             }
         }
         _ => None,
@@ -290,6 +325,10 @@ fn gen_block<B: ToTokens>(
                 FormatMode::Default | FormatMode::Debug => Some(quote!(
                     ::tracing::event!(target: #target, #level_tokens, return = ?x)
                 )),
+                #[cfg(all(tracing_unstable, feature = "valuable"))]
+                FormatMode::Valuable => Some(quote!(::tracing::event!(
+                    target: #target, #level_tokens, return = ::tracing::field::valuable(&x),
+                ))),
             }
         }
         _ => None,
@@ -347,6 +386,7 @@ fn gen_block<B: ToTokens>(
         return quote!(
             let __tracing_attr_span = #span;
             let __tracing_instrument_future = #mk_fut;
+            #[allow(clippy::implicit_return)]
             if !__tracing_attr_span.is_disabled() {
                 #follows_from
                 ::tracing::Instrument::instrument(
@@ -830,11 +870,11 @@ struct ImplTraitEraser;
 
 impl VisitMut for ImplTraitEraser {
     fn visit_type_mut(&mut self, t: &mut Type) {
-        if let Type::ImplTrait(..) = t {
-            *t = syn::TypeInfer {
+        if let Type::ImplTrait(tt) = t {
+            *t = Type::Infer(syn::TypeInfer {
+                attrs: tt.attrs.clone(),
                 underscore_token: Token![_](t.span()),
-            }
-            .into();
+            });
         } else {
             syn::visit_mut::visit_type_mut(self, t);
         }

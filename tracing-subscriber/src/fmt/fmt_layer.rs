@@ -72,6 +72,7 @@ pub struct Layer<
     fmt_event: E,
     fmt_span: format::FmtSpanConfig,
     is_ansi: bool,
+    ansi_sanitization: bool,
     log_internal_errors: bool,
     _inner: PhantomData<fn(S)>,
 }
@@ -122,6 +123,7 @@ where
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -152,6 +154,7 @@ where
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -185,6 +188,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
             fmt_event: self.fmt_event,
             fmt_span: self.fmt_span,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             make_writer,
             _inner: self._inner,
@@ -290,6 +294,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
             fmt_event: self.fmt_event,
             fmt_span: self.fmt_span,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             make_writer: TestWriter::default(),
             _inner: self._inner,
@@ -340,6 +345,19 @@ impl<S, N, E, W> Layer<S, N, E, W> {
         }
     }
 
+    /// Sets whether ANSI control character sanitization is enabled.
+    ///
+    /// This defaults to `true` as a protective measure against terminal
+    /// injection attacks. If this is set to `false`, ANSI sanitization is
+    /// disabled and trusted ANSI control sequences in logged values are passed
+    /// through unchanged.
+    pub fn with_ansi_sanitization(self, ansi_sanitization: bool) -> Self {
+        Self {
+            ansi_sanitization,
+            ..self
+        }
+    }
+
     /// Sets whether to write errors from [`FormatEvent`] to the writer.
     /// Defaults to true.
     ///
@@ -386,6 +404,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
             fmt_event: self.fmt_event,
             fmt_span: self.fmt_span,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             make_writer: f(self.make_writer),
             _inner: self._inner,
@@ -418,6 +437,7 @@ where
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -431,6 +451,7 @@ where
             fmt_span: self.fmt_span.without_time(),
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -538,13 +559,56 @@ where
     /// Sets whether or not the [name] of the current thread is displayed
     /// when formatting events.
     ///
+    /// To control whether or not the displayed thread names are padded with
+    /// extra whitespace for alignment, see the [`with_thread_names_padding`] method.
+    ///
     /// [name]: std::thread#naming-threads
+    /// [`with_thread_names_padding`]: Self::with_thread_names_padding
     pub fn with_thread_names(
         self,
         display_thread_names: bool,
     ) -> Layer<S, N, format::Format<L, T>, W> {
         Layer {
             fmt_event: self.fmt_event.with_thread_names(display_thread_names),
+            ..self
+        }
+    }
+
+    /// Sets whether or not the length of the [name] of the current thread is padded.
+    ///
+    /// If this is `true`, the formatter will track the length of the longest
+    /// thread name that has been displayed, and pad any shorter thread
+    /// names so that the thread name is always aligned with that many
+    /// characters. If this is `false`, no additional whitespace will be added
+    /// when displaying thread names.
+    ///
+    /// By default, thread names will be padded.
+    /// This setting only has an effect if [`with_thread_names`] is `true`.
+    ///
+    /// # Examples
+    ///
+    /// If this is `true`:
+    /// ```text
+    /// INFO main target: message
+    /// INFO actix-rt|system:0|arbiter:1 target: message
+    /// INFO main                        target: message
+    /// ```
+    ///
+    /// If this is `false`:
+    /// ```text
+    /// INFO main target: message
+    /// INFO actix-rt|system:0|arbiter:1 target: message
+    /// INFO main target: message
+    /// ```
+    ///
+    /// [name]: std::thread#naming-threads
+    /// [`with_thread_names`]: Self::with_thread_names
+    pub fn with_thread_names_padding(
+        self,
+        pad_thread_name: bool,
+    ) -> Layer<S, N, format::Format<L, T>, W> {
+        Layer {
+            fmt_event: self.fmt_event.with_thread_names_padding(pad_thread_name),
             ..self
         }
     }
@@ -560,6 +624,7 @@ where
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -575,6 +640,7 @@ where
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -606,6 +672,7 @@ where
             make_writer: self.make_writer,
             // always disable ANSI escapes in JSON mode!
             is_ansi: false,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -673,6 +740,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -704,6 +772,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
             fmt_span: self.fmt_span,
             make_writer: self.make_writer,
             is_ansi: self.is_ansi,
+            ansi_sanitization: self.ansi_sanitization,
             log_internal_errors: self.log_internal_errors,
             _inner: self._inner,
         }
@@ -722,6 +791,7 @@ impl<S> Default for Layer<S> {
             fmt_span: format::FmtSpanConfig::default(),
             make_writer: io::stdout,
             is_ansi: ansi,
+            ansi_sanitization: true,
             log_internal_errors: false,
             _inner: PhantomData,
         }
@@ -754,12 +824,23 @@ where
 /// without conflicting.
 ///
 /// [extensions]: crate::registry::Extensions
-#[derive(Default)]
 pub struct FormattedFields<E: ?Sized> {
     _format_fields: PhantomData<fn(E)>,
     was_ansi: bool,
+    was_ansi_sanitized: bool,
     /// The formatted fields of a span.
     pub fields: String,
+}
+
+impl<E: ?Sized> Default for FormattedFields<E> {
+    fn default() -> Self {
+        Self {
+            _format_fields: Default::default(),
+            was_ansi: Default::default(),
+            was_ansi_sanitized: true,
+            fields: Default::default(),
+        }
+    }
 }
 
 impl<E: ?Sized> FormattedFields<E> {
@@ -768,6 +849,7 @@ impl<E: ?Sized> FormattedFields<E> {
         Self {
             fields,
             was_ansi: false,
+            was_ansi_sanitized: true,
             _format_fields: PhantomData,
         }
     }
@@ -777,7 +859,9 @@ impl<E: ?Sized> FormattedFields<E> {
     /// The returned [`format::Writer`] can be used with the
     /// [`FormatFields::format_fields`] method.
     pub fn as_writer(&mut self) -> format::Writer<'_> {
-        format::Writer::new(&mut self.fields).with_ansi(self.was_ansi)
+        format::Writer::new(&mut self.fields)
+            .with_ansi(self.was_ansi)
+            .with_ansi_sanitization(self.was_ansi_sanitized)
     }
 }
 
@@ -787,6 +871,7 @@ impl<E: ?Sized> fmt::Debug for FormattedFields<E> {
             .field("fields", &self.fields)
             .field("formatter", &format_args!("{}", std::any::type_name::<E>()))
             .field("was_ansi", &self.was_ansi)
+            .field("was_ansi_sanitized", &self.was_ansi_sanitized)
             .finish()
     }
 }
@@ -835,12 +920,13 @@ where
 
         if extensions.get_mut::<FormattedFields<N>>().is_none() {
             let mut fields = FormattedFields::<N>::new(String::new());
+            fields.was_ansi = self.is_ansi;
+            fields.was_ansi_sanitized = self.ansi_sanitization;
             if self
                 .fmt_fields
-                .format_fields(fields.as_writer().with_ansi(self.is_ansi), attrs)
+                .format_fields(fields.as_writer(), attrs)
                 .is_ok()
             {
-                fields.was_ansi = self.is_ansi;
                 extensions.insert(fields);
             } else {
                 eprintln!(
@@ -875,12 +961,13 @@ where
         }
 
         let mut fields = FormattedFields::<N>::new(String::new());
+        fields.was_ansi = self.is_ansi;
+        fields.was_ansi_sanitized = self.ansi_sanitization;
         if self
             .fmt_fields
-            .format_fields(fields.as_writer().with_ansi(self.is_ansi), values)
+            .format_fields(fields.as_writer(), values)
             .is_ok()
         {
-            fields.was_ansi = self.is_ansi;
             extensions.insert(fields);
         }
     }
@@ -975,27 +1062,15 @@ where
             static BUF: RefCell<String> = const { RefCell::new(String::new()) };
         }
 
-        BUF.with(|buf| {
-            let borrow = buf.try_borrow_mut();
-            let mut a;
-            let mut b;
-            let mut buf = match borrow {
-                Ok(buf) => {
-                    a = buf;
-                    &mut *a
-                }
-                _ => {
-                    b = String::new();
-                    &mut b
-                }
-            };
-
-            let ctx = self.make_ctx(ctx, event);
+        let write_event = |buf: &mut String| {
+            let ctx = self.make_ctx(ctx.clone(), event);
             if self
                 .fmt_event
                 .format_event(
                     &ctx,
-                    format::Writer::new(&mut buf).with_ansi(self.is_ansi),
+                    format::Writer::new(buf)
+                        .with_ansi(self.is_ansi)
+                        .with_ansi_sanitization(self.ansi_sanitization),
                     event,
                 )
                 .is_ok()
@@ -1018,7 +1093,20 @@ where
             }
 
             buf.clear();
-        });
+        };
+
+        let buf_destroyed = BUF
+            .try_with(|buf| match buf.try_borrow_mut() {
+                Ok(mut buf) => write_event(&mut buf),
+                // `BUF` is already borrowed by a re-entrant call.
+                Err(_) => write_event(&mut String::new()),
+            })
+            .is_err();
+        if buf_destroyed {
+            // This event comes from the destructor of another thread-local,
+            // which runs after `BUF` has been destroyed.
+            write_event(&mut String::new());
+        }
     }
 
     unsafe fn downcast_raw(&self, id: TypeId) -> Option<*const ()> {
