@@ -7,12 +7,12 @@
 //! implementation of the [`Subscriber`] trait that records `tracing`'s `Event`s
 //! and `Span`s by formatting them as text and logging them to stdout.
 //!
-//! With the default writer, a `fmt` subscriber writes each event to stdout
+//! With the default writer, an `fmt` subscriber writes each event to stdout
 //! synchronously on the thread that emits it, so writing can block that thread.
 //! To move output I/O to a dedicated thread, use
 //! [`tracing_appender::non_blocking`][non-blocking-writer] with
-//! [`SubscriberBuilder::with_writer`]. Keep the returned `WorkerGuard` alive
-//! until shutdown so it can flush queued log lines.
+//! [`SubscriberBuilder::with_writer`]. It is important to keep the returned
+//! `WorkerGuard` alive until shutdown so it can flush queued log lines.
 //!
 //! [non-blocking-writer]: https://docs.rs/tracing-appender/latest/tracing_appender/fn.non_blocking.html
 //!
