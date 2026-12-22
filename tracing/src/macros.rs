@@ -31,9 +31,7 @@ macro_rules! span {
                 level: $lvl,
                 fields: $($fields)*
             };
-            if $crate::level_enabled!($lvl)
-                && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest())
-            {
+            if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
                 let meta = __CALLSITE.metadata();
                 // span with explicit parent
                 $crate::Span::child_of(
@@ -60,9 +58,7 @@ macro_rules! span {
                 level: $lvl,
                 fields: $($fields)*
             };
-            if $crate::level_enabled!($lvl)
-                && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest())
-            {
+            if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
                 let meta = __CALLSITE.metadata();
                 // span with contextual parent
                 $crate::Span::new(
@@ -620,9 +616,7 @@ macro_rules! event {
             fields: $($fields)*
         };
 
-        let enabled = $crate::level_enabled!($lvl)
-            && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest());
-        if enabled {
+        if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
                 $crate::__tracing_log!(
                     $lvl,
@@ -671,9 +665,7 @@ macro_rules! event {
             level: $lvl,
             fields: $($fields)*
         };
-        let enabled = $crate::level_enabled!($lvl)
-            && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest());
-        if enabled {
+        if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
                 let meta = __CALLSITE.metadata();
                 // event with contextual parent
@@ -726,9 +718,7 @@ macro_rules! event {
             fields: $($fields)*
         };
 
-        let enabled = $crate::level_enabled!($lvl)
-            && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest());
-        if enabled {
+        if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
                 $crate::__tracing_log!(
                     $lvl,
@@ -777,9 +767,7 @@ macro_rules! event {
             fields: $($fields)*
         };
 
-        let enabled = $crate::level_enabled!($lvl)
-            && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest());
-        if enabled {
+        if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
                 $crate::__tracing_log!(
                     $lvl,
@@ -827,9 +815,7 @@ macro_rules! event {
             level: $lvl,
             fields: $($fields)*
         };
-        let enabled = $crate::level_enabled!($lvl)
-            && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest());
-        if enabled {
+        if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
                 let meta = __CALLSITE.metadata();
                 // event with contextual parent
@@ -880,9 +866,7 @@ macro_rules! event {
             level: $lvl,
             fields: $($fields)*
         };
-        let enabled = $crate::level_enabled!($lvl)
-            && $crate::__macro_support::__is_enabled(__CALLSITE.metadata(), __CALLSITE.interest());
-        if enabled {
+        if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
                 let meta = __CALLSITE.metadata();
                 // event with contextual parent
@@ -1197,7 +1181,7 @@ macro_rules! span_enabled {
 #[macro_export]
 macro_rules! enabled {
     (kind: $kind:expr, target: $target:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        if $crate::level_enabled!($lvl) {
+        if $crate::__macro_support::is_level_enabled($lvl) {
             use $crate::__macro_support::Callsite as _;
             static __CALLSITE: $crate::callsite::DefaultCallsite = $crate::callsite2! {
                 name: $crate::__macro_support::concat!(
@@ -2780,16 +2764,6 @@ macro_rules! callsite2 {
         };
         $crate::callsite::DefaultCallsite::new(&META)
     }};
-}
-
-#[macro_export]
-// TODO: determine if this ought to be public API?`
-#[doc(hidden)]
-macro_rules! level_enabled {
-    ($lvl:expr) => {
-        $lvl <= $crate::level_filters::STATIC_MAX_LEVEL
-            && $lvl <= $crate::level_filters::LevelFilter::current()
-    };
 }
 
 #[doc(hidden)]
