@@ -1168,7 +1168,10 @@ pub mod __macro_support {
             && level <= crate::level_filters::LevelFilter::current()
     }
 
-    pub fn level_and_interest_enabled(level: crate::Level, callsite: &'static MacroCallsite) -> bool {
+    pub fn level_and_interest_enabled(
+        level: crate::Level,
+        callsite: &'static MacroCallsite,
+    ) -> bool {
         is_level_enabled(level) && __is_enabled(callsite.metadata(), callsite.interest())
     }
 
