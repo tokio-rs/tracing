@@ -31,20 +31,23 @@ macro_rules! span {
                 level: $lvl,
                 fields: $($fields)*
             };
-            if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
-                let meta = __CALLSITE.metadata();
-                // span with explicit parent
-                $crate::Span::child_of(
-                    $parent,
-                    meta,
-                    &$crate::valueset_all!(meta.fields(), $($fields)*),
-                )
+
+            let meta = __CALLSITE.metadata();
+            let level_and_interest = $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE);
+
+            if level_and_interest || ($crate::is_log_cfg!() && $crate::__macro_support::is_log_enabled($lvl)) {
+                match $crate::valueset_all!(meta.fields(), $($fields)*) {
+                    value_set => if level_and_interest {
+                        // span with explicit parent
+                        $crate::Span::child_of($parent, meta, &value_set)
+                    } else {
+                        let span = $crate::__macro_support::__disabled_span(meta);
+                        span.record_all(&value_set);
+                        span
+                    }
+                }
             } else {
-                let span = $crate::__macro_support::__disabled_span(__CALLSITE.metadata());
-                $crate::if_log_enabled! { $lvl, {
-                    span.record_all(&$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
-                }};
-                span
+                $crate::__macro_support::__disabled_span(meta)
             }
         }
     };
@@ -58,19 +61,23 @@ macro_rules! span {
                 level: $lvl,
                 fields: $($fields)*
             };
-            if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
-                let meta = __CALLSITE.metadata();
-                // span with contextual parent
-                $crate::Span::new(
-                    meta,
-                    &$crate::valueset_all!(meta.fields(), $($fields)*),
-                )
+
+            let meta = __CALLSITE.metadata();
+            let level_and_interest = $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE);
+
+            if level_and_interest || ($crate::is_log_cfg!() && $crate::__macro_support::is_log_enabled($lvl)) {
+                match $crate::valueset_all!(meta.fields(), $($fields)*) {
+                    value_set => if level_and_interest {
+                        // span with contextual parent
+                        $crate::Span::new(meta, &value_set)
+                    } else {
+                        let span = $crate::__macro_support::__disabled_span(meta);
+                        span.record_all(&value_set);
+                        span
+                    }
+                }
             } else {
-                let span = $crate::__macro_support::__disabled_span(__CALLSITE.metadata());
-                $crate::if_log_enabled! { $lvl, {
-                    span.record_all(&$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
-                }};
-                span
+                $crate::__macro_support::__disabled_span(meta)
             }
         }
     };
@@ -3228,17 +3235,45 @@ macro_rules! __tracing_log {
 #[cfg(not(feature = "log"))]
 #[doc(hidden)]
 #[macro_export]
-macro_rules! if_log_enabled {
-    ($lvl:expr, $if_log:block) => {};
+macro_rules! is_log_cfg {
+    () => {
+        false
+    };
 }
 
 #[cfg(feature = "log")]
 #[doc(hidden)]
 #[macro_export]
+macro_rules! is_log_cfg {
+    () => {
+        true
+    };
+}
+
+#[cfg(not(feature = "log"))]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_log_cfg {
+    ($if_log:block) => {};
+}
+
+#[cfg(feature = "log")]
+#[doc(hidden)]
+#[macro_export]
+macro_rules! if_log_cfg {
+    ($if_log:block) => {
+        $if_log
+    };
+}
+
+#[doc(hidden)]
+#[macro_export]
 macro_rules! if_log_enabled {
     ($lvl:expr, $if_log:block) => {
-        if $crate::__macro_support::is_log_enabled($lvl) {
-            $if_log
-        }
+        $crate::if_log_cfg! {{
+            if $crate::__macro_support::is_log_enabled($lvl) {
+                $if_log
+            }
+        }}
     };
 }
