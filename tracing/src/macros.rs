@@ -3253,27 +3253,17 @@ macro_rules! is_log_cfg {
 #[cfg(not(feature = "log"))]
 #[doc(hidden)]
 #[macro_export]
-macro_rules! if_log_cfg {
-    ($if_log:block) => {};
+macro_rules! if_log_enabled {
+    ($lvl:expr, $if_log:block) => {};
 }
 
 #[cfg(feature = "log")]
 #[doc(hidden)]
 #[macro_export]
-macro_rules! if_log_cfg {
-    ($if_log:block) => {
-        $if_log
-    };
-}
-
-#[doc(hidden)]
-#[macro_export]
 macro_rules! if_log_enabled {
     ($lvl:expr, $if_log:block) => {
-        $crate::if_log_cfg! {{
-            if $crate::__macro_support::is_log_enabled($lvl) {
-                $if_log
-            }
-        }}
+        if $crate::__macro_support::is_log_enabled($lvl) {
+            $if_log
+        }
     };
 }
