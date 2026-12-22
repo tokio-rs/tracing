@@ -3217,7 +3217,9 @@ macro_rules! __tracing_log {
 macro_rules! __tracing_log {
     ($level:expr, $callsite:expr, $value_set:expr) => {
         let meta = $callsite.metadata();
-        if let ::core::option::Option::Some((logger, log_meta)) = $crate::__macro_support::logger_for_tracing_log($level, &meta) {
+        if let ::core::option::Option::Some((logger, log_meta)) =
+            $crate::__macro_support::logger_for_tracing_log($level, &meta)
+        {
             $crate::__macro_support::__tracing_log(meta, logger, log_meta, $value_set)
         }
     };

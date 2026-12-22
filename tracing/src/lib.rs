@@ -1178,7 +1178,7 @@ pub mod __macro_support {
     #[cfg(feature = "log")]
     pub fn logger_for_tracing_log(
         level: crate::Level,
-        meta: &'static Metadata<'static>
+        meta: &'static Metadata<'static>,
     ) -> Option<(&'static dyn log::Log, log::Metadata<'static>)> {
         if !is_log_enabled(level) {
             return None;
@@ -1194,8 +1194,7 @@ pub mod __macro_support {
             .target(meta.target())
             .build();
         let logger = log::logger();
-        logger.enabled(&log_meta)
-            .then_some((logger, log_meta))
+        logger.enabled(&log_meta).then_some((logger, log_meta))
     }
 
     static CALLSITE: crate::callsite::DefaultCallsite =
