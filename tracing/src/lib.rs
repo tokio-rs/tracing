@@ -1163,6 +1163,15 @@ pub mod __macro_support {
         }
     }
 
+    pub fn is_level_enabled(level: crate::Level) -> bool {
+        level <= crate::level_filters::STATIC_MAX_LEVEL
+            && level <= crate::level_filters::LevelFilter::current()
+    }
+
+    pub fn level_and_interest_enabled(level: crate::Level, callsite: &'static MacroCallsite) -> bool {
+        is_level_enabled(level) && __is_enabled(callsite.metadata(), callsite.interest())
+    }
+
     static CALLSITE: crate::callsite::DefaultCallsite =
         crate::callsite::DefaultCallsite::new(&META);
     static META: crate::Metadata<'static> = crate::metadata! {
