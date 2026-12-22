@@ -1175,6 +1175,29 @@ pub mod __macro_support {
         is_level_enabled(level) && __is_enabled(callsite.metadata(), callsite.interest())
     }
 
+    #[cfg(feature = "log")]
+    pub fn logger_for_tracing_log(
+        level: crate::Level,
+        meta: &'static Metadata<'static>
+    ) -> Option<(&'static dyn log::Log, log::Metadata<'static>)> {
+        if !is_log_enabled(level) {
+            return None;
+        }
+
+        let level = __level_to_log(level);
+        if level > log::max_level() {
+            return None;
+        }
+
+        let log_meta = log::Metadata::builder()
+            .level(level)
+            .target(meta.target())
+            .build();
+        let logger = log::logger();
+        logger.enabled(&log_meta)
+            .then_some((logger, log_meta))
+    }
+
     static CALLSITE: crate::callsite::DefaultCallsite =
         crate::callsite::DefaultCallsite::new(&META);
     static META: crate::Metadata<'static> = crate::metadata! {
