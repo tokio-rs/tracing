@@ -2772,7 +2772,7 @@ macro_rules! callsite2 {
 macro_rules! level_enabled {
     ($lvl:expr) => {
         $crate::__macro_support::is_level_enabled($lvl)
-    }
+    };
 }
 
 #[doc(hidden)]
