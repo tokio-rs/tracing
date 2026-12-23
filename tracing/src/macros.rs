@@ -2766,6 +2766,15 @@ macro_rules! callsite2 {
     }};
 }
 
+// We don't use this internally but at least aws-sdk-s3 depends on it :(
+#[macro_export]
+#[doc(hidden)]
+macro_rules! level_enabled {
+    ($lvl:expr) => {
+        $crate::__macro_support::is_level_enabled($lvl)
+    }
+}
+
 #[doc(hidden)]
 #[macro_export]
 macro_rules! valueset_all {
