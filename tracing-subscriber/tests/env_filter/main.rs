@@ -284,6 +284,49 @@ fn parse_empty_string_with_default_directive() {
 }
 
 #[test]
+fn parse_with_multiple_default_directives() {
+    let builder = EnvFilter::builder().with_default_directives([
+        LevelFilter::WARN.into(),
+        "my_app=debug".parse().expect("valid target directive"),
+    ]);
+    let expected = EnvFilter::try_new("warn,my_app=debug").unwrap().to_string();
+
+    assert_eq!(builder.parse("").unwrap().to_string(), expected);
+    assert_eq!(builder.parse_lossy("invalid=invalid").to_string(), expected);
+    assert_eq!(
+        builder.parse_lossy("info,invalid=invalid").to_string(),
+        "info"
+    );
+    assert!(builder.parse("invalid=invalid").is_err());
+
+    let filter = builder.parse("").unwrap();
+    let (subscriber, finished) = subscriber::mock()
+        .event(expect::event().at_level(Level::DEBUG).with_target("my_app"))
+        .event(expect::event().at_level(Level::WARN).with_target("other"))
+        .only()
+        .run_with_handle();
+    with_default(subscriber.with(filter), || {
+        tracing::debug!(target: "other", "disabled");
+        tracing::debug!(target: "my_app", "enabled by the target directive");
+        tracing::warn!(target: "other", "enabled by the global directive");
+    });
+    finished.assert_finished();
+}
+
+#[test]
+fn setting_default_directives_replaces_previous_defaults() {
+    let builder = EnvFilter::builder()
+        .with_default_directives([LevelFilter::WARN.into(), "my_app=debug".parse().unwrap()]);
+    let single = builder
+        .clone()
+        .with_default_directive(LevelFilter::ERROR.into());
+    assert_eq!(single.parse("").unwrap().to_string(), "error");
+
+    let cleared = builder.with_default_directives([]);
+    assert_eq!(cleared.parse("").unwrap().to_string(), "");
+}
+
+#[test]
 fn new_invalid_string() {
     let filter = EnvFilter::new(",!");
     let (subscriber, finished) = subscriber::mock()
