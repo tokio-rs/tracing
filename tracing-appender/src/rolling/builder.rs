@@ -1,5 +1,8 @@
 use super::{RollingFileAppender, Rotation};
-use std::{io, path::Path};
+use std::{
+    io,
+    path::{Path, PathBuf},
+};
 use thiserror::Error;
 
 /// A [builder] for configuring [`RollingFileAppender`]s.
@@ -16,16 +19,24 @@ pub struct Builder {
 
 /// Errors returned by [`Builder::build`].
 #[derive(Error, Debug)]
-#[error("{context}: {source}")]
+#[error("{context} at {}: {source}", .path.display())]
 pub struct InitError {
     context: &'static str,
+    path: PathBuf,
     #[source]
     source: io::Error,
 }
 
 impl InitError {
-    pub(crate) fn ctx(context: &'static str) -> impl FnOnce(io::Error) -> Self {
-        move |source| Self { context, source }
+    pub(crate) fn ctx<'a>(
+        context: &'static str,
+        path: &'a Path,
+    ) -> impl FnOnce(io::Error) -> Self + 'a {
+        move |source| Self {
+            context,
+            path: path.to_path_buf(),
+            source,
+        }
     }
 }
 

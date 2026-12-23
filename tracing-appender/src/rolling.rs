@@ -845,18 +845,20 @@ fn create_writer(
 
     let new_file = open_options.open(&path).or_else(|_| {
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(InitError::ctx("failed to create log directory"))?;
+            fs::create_dir_all(parent)
+                .map_err(InitError::ctx("failed to create log directory", parent))?;
         }
         open_options
             .open(&path)
-            .map_err(InitError::ctx("failed to create log file"))
+            .map_err(InitError::ctx("failed to create log file", &path))
     })?;
 
     if let Some(symlink_name) = latest_symlink_name {
         let symlink_path = directory.join(symlink_name);
         let _ = symlink::remove_symlink_file(&symlink_path);
-        symlink::symlink_file(path, symlink_path).map_err(InitError::ctx(
+        symlink::symlink_file(path, &symlink_path).map_err(InitError::ctx(
             "failed to create symlink to latest log file",
+            &symlink_path,
         ))?;
     }
 
