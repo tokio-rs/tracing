@@ -712,7 +712,7 @@ macro_rules! event {
                 ":",
                 $crate::__macro_support::line!()
             ),
-            kind: $crate::metadata::Kind::EVENT,
+            kind: $crate::metadata::Kind::EVENT.synthesized_name(),
             target: $target,
             level: $lvl,
             fields: $($fields)*
@@ -861,7 +861,7 @@ macro_rules! event {
                 ":",
                 $crate::__macro_support::line!()
             ),
-            kind: $crate::metadata::Kind::EVENT,
+            kind: $crate::metadata::Kind::EVENT.synthesized_name(),
             target: $target,
             level: $lvl,
             fields: $($fields)*

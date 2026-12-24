@@ -630,3 +630,156 @@ fn raw_ident_in_field_name() {
     with_default(subscriber, || error!(this.r#type = "Value"));
     handle.assert_finished();
 }
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
+fn synthesized_vs_explicit_event_name() {
+    use std::sync::{
+        atomic::{AtomicUsize, Ordering},
+        Arc, Mutex,
+    };
+    use tracing::{
+        event, info_span,
+        span::{Attributes, Id, Record},
+        subscriber::Interest,
+        Event, Metadata, Subscriber,
+    };
+
+    #[derive(Default)]
+    struct NameKindSubscriber {
+        next_id: AtomicUsize,
+        registered: Arc<Mutex<Vec<(&'static str, bool)>>>,
+        records: Arc<Mutex<Vec<(&'static str, bool, bool, bool)>>>,
+    }
+
+    impl Subscriber for NameKindSubscriber {
+        fn register_callsite(&self, meta: &'static Metadata<'static>) -> Interest {
+            self.registered
+                .lock()
+                .unwrap()
+                .push((meta.name(), meta.is_synthesized_name()));
+            Interest::always()
+        }
+
+        fn enabled(&self, meta: &Metadata<'_>) -> bool {
+            let _ = meta.is_synthesized_name();
+            true
+        }
+
+        fn new_span(&self, span: &Attributes<'_>) -> Id {
+            let meta = span.metadata();
+            self.records.lock().unwrap().push((
+                meta.name(),
+                meta.is_event(),
+                meta.is_span(),
+                meta.is_synthesized_name(),
+            ));
+            let id = self.next_id.fetch_add(1, Ordering::Relaxed) + 1;
+            Id::from_u64(id as u64)
+        }
+
+        fn record(&self, _: &Id, _: &Record<'_>) {}
+        fn record_follows_from(&self, _: &Id, _: &Id) {}
+
+        fn event(&self, event: &Event<'_>) {
+            let meta = event.metadata();
+            self.records.lock().unwrap().push((
+                meta.name(),
+                meta.is_event(),
+                meta.is_span(),
+                meta.is_synthesized_name(),
+            ));
+        }
+
+        fn enter(&self, _: &Id) {}
+        fn exit(&self, _: &Id) {}
+    }
+
+    let registered = Arc::new(Mutex::new(Vec::new()));
+    let records = Arc::new(Mutex::new(Vec::new()));
+    let subscriber = NameKindSubscriber {
+        next_id: AtomicUsize::new(0),
+        registered: registered.clone(),
+        records: records.clone(),
+    };
+
+    with_default(subscriber, || {
+        let parent = info_span!("parent_span");
+
+        // Synthesized default event names (`"event <file>:<line>"`) across arms
+        info!("msg");
+        event!(Level::INFO, key = "value");
+        event!(target: "custom_target", Level::INFO, "with target");
+        event!(parent: &parent, Level::INFO, "with parent");
+        event!(
+            target: "custom_target",
+            parent: &parent,
+            Level::INFO,
+            "with target and parent"
+        );
+
+        // Explicit `name:` across all four named arms + level shorthand + lookalike string
+        event!(name: "custom", Level::INFO, "explicit name");
+        event!(
+            name: "custom_target_name",
+            target: "custom_target",
+            Level::INFO,
+            "explicit name with target"
+        );
+        event!(
+            name: "custom_parent_name",
+            parent: &parent,
+            Level::INFO,
+            "explicit name with parent"
+        );
+        event!(
+            name: "custom_target_and_parent_name",
+            target: "custom_target",
+            parent: &parent,
+            Level::INFO,
+            "explicit name with target and parent"
+        );
+        info!(name: "custom_info", "explicit info shorthand");
+        event!(
+            name: concat!("event ", file!(), ":", line!()),
+            Level::INFO,
+            "explicit name matching synthesized pattern"
+        );
+    });
+
+    let captured = records.lock().unwrap();
+    assert_eq!(captured.len(), 12);
+
+    // 0: span `parent_span` -> not synthesized
+    assert_eq!(captured[0], ("parent_span", false, true, false));
+
+    // 1..=5: unnamed events -> synthesized
+    for &(name, is_event, is_span, is_synthesized) in &captured[1..=5] {
+        assert!(name.starts_with("event "), "unexpected name: {}", name);
+        assert!(is_event);
+        assert!(!is_span);
+        assert!(is_synthesized, "expected synthesized name flag on {}", name);
+    }
+
+    // 6..=11: explicit `name:` events (including lookalike `"event <file>:<line>"`) -> not synthesized
+    assert_eq!(captured[6], ("custom", true, false, false));
+    assert_eq!(captured[7], ("custom_target_name", true, false, false));
+    assert_eq!(captured[8], ("custom_parent_name", true, false, false));
+    assert_eq!(
+        captured[9],
+        ("custom_target_and_parent_name", true, false, false)
+    );
+    assert_eq!(captured[10], ("custom_info", true, false, false));
+    assert!(captured[11].0.starts_with("event "));
+    assert_eq!(
+        (captured[11].1, captured[11].2, captured[11].3),
+        (true, false, false)
+    );
+
+    // Verify `register_callsite` observed matching flags
+    let registered_list = registered.lock().unwrap();
+    assert!(registered_list.contains(&("custom", false)));
+    assert!(registered_list
+        .iter()
+        .any(|&(name, synth)| name.starts_with("event ") && synth));
+}
