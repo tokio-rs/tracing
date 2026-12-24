@@ -1,6 +1,6 @@
 use std::iter;
 
-use proc_macro2::TokenStream;
+use proc_macro2::{TokenStream, TokenTree};
 use quote::TokenStreamExt;
 use quote::{quote, quote_spanned, ToTokens};
 use syn::visit_mut::VisitMut;
@@ -114,11 +114,29 @@ pub(crate) fn gen_function<'a, B: ToTokens + 'a>(
     }
     let params = &params;
 
+    // Clippy ignores a macro call, such as `println!`, when the block around it
+    // comes from a macro expansion. Give the block with the user's code the span
+    // of the original braces, so that lints like `clippy::print_stdout` still
+    // work. A body without any `;` may be a single expression, for which these
+    // braces would trigger `unused_braces`, so leave that one as it is.
+    let block = block.to_token_stream();
+    let has_semi = block
+        .clone()
+        .into_iter()
+        .any(|token| matches!(token, TokenTree::Punct(punct) if punct.as_char() == ';'));
+    let user_block = if has_semi {
+        let mut tokens = TokenStream::new();
+        brace_token.surround(&mut tokens, |tokens| tokens.append_all(block));
+        tokens
+    } else {
+        quote!({ #block })
+    };
+
     let block = quote! {
         {
             #(#rebind_params)*
             #fake_return_edge
-            { #block }
+            #user_block
         }
     };
 

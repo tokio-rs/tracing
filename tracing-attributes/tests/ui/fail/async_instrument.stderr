@@ -91,12 +91,11 @@ help: try using a conversion method
    |                  ++++++++++++
 
 error[E0308]: mismatched types
-  --> tests/ui/fail/async_instrument.rs:40:1
+  --> tests/ui/fail/async_instrument.rs:41:35
    |
-40 | #[tracing::instrument]
-   | ^^^^^^^^^^^^^^^^^^^^^^ expected `i32`, found `()`
-41 | async fn extra_semicolon() -> i32 {
-42 |     1;
-   |      - help: remove this semicolon to return this value
-   |
-   = note: this error originates in the attribute macro `tracing::instrument` (in Nightly builds, run with -Z macro-backtrace for more info)
+41 |   async fn extra_semicolon() -> i32 {
+   |  ___________________________________^
+42 | |     1;
+   | |      - help: remove this semicolon to return this value
+43 | | }
+   | |_^ expected `i32`, found `()`
