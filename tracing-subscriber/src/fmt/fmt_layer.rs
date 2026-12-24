@@ -953,10 +953,17 @@ where
     }
 
     fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
+        // Layers with the same formatter share this span extension.
+        if layer::record::was_formatted::<N>(id) {
+            return;
+        }
+
         let span = ctx.span(id).expect("Span not found, this is a bug");
         let mut extensions = span.extensions_mut();
         if let Some(fields) = extensions.get_mut::<FormattedFields<N>>() {
-            let _ = self.fmt_fields.add_fields(fields, values);
+            if self.fmt_fields.add_fields(fields, values).is_ok() {
+                layer::record::mark_formatted::<N>(id);
+            }
             return;
         }
 
@@ -969,6 +976,7 @@ where
             .is_ok()
         {
             extensions.insert(fields);
+            layer::record::mark_formatted::<N>(id);
         }
     }
 
