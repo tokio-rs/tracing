@@ -129,11 +129,8 @@
 //! ## Span Relationships
 //!
 //! Spans form a tree structure — unless it is a root span, all spans have a
-//! _parent_, and may have one or more _children_. When a new span is created,
-//! the current span becomes the new span's parent. The total execution time of
-//! a span consists of the time spent in that span and in the entire subtree
-//! represented by its children. Thus, a parent span always lasts for at least
-//! as long as the longest-executing span in its subtree.
+//! _parent_, and may have one or more _children_. By default, when a new span
+//! is created, the current span becomes the new span's parent.
 //!
 //! ```
 //! # use tracing::{Level, span};
@@ -167,15 +164,24 @@
 //! // Although we have currently entered "bar", "baz"'s parent span
 //! // will be "foo".
 //! let baz = span!(parent: &foo, Level::INFO, "baz");
+//! baz.in_scope(|| {
+//!     // Work in "baz" without entering its parent, "foo".
+//! });
 //!
 //! // Use `parent: None` to start a new root span even though `bar` is entered.
 //! let separate_root = span!(parent: None, Level::INFO, "separate_root");
 //! ```
 //!
-//! A child span should typically be considered _part_ of its parent. For
-//! example, if a subscriber is recording the length of time spent in various
-//! spans, it should generally include the time spent in a span's children as
-//! part of that span's duration.
+//! A child span should typically be considered _part_ of its parent. When
+//! recording inclusive execution time, a subscriber should generally attribute
+//! time spent in a span's descendants to that span as well.
+//!
+//! However, a parent-child relationship does not require the parent to be
+//! entered while its child is entered. As the example above shows, a child can
+//! execute while its explicitly specified parent has not been entered.
+//! Entering and exiting a child span does not automatically enter or exit its
+//! parent. A subscriber that measures only a span's own enter/exit intervals
+//! may therefore report a shorter duration for a parent than for its child.
 //!
 //! In addition to having zero or one parent, a span may also _follow from_ any
 //! number of other spans. This indicates a causal relationship between the span
@@ -224,10 +230,10 @@
 //! before `poll` returns [`Poll::Ready`]. If the future were to yield, then
 //! the executor would move on to poll the next future, which may _also_ enter
 //! an associated span or series of spans. Therefore, it is valid for a span to
-//! be entered repeatedly before it completes. Only the time when that span or
-//! one of its children was the current span is considered to be time spent in
-//! that span. A span which is not executing and has not yet been closed is said
-//! to be _idle_.
+//! be entered repeatedly before it completes. For an inclusive execution-time
+//! measurement, only the time when that span or one of its descendants was the
+//! current span is considered to be time spent in that span. A span which is
+//! not executing and has not yet been closed is said to be _idle_.
 //!
 //! Because spans may be entered and exited multiple times before they close,
 //! [`Subscriber`]s have separate trait methods which are called to notify them
