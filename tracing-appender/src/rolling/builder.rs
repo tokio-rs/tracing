@@ -291,7 +291,7 @@ impl Builder {
     /// This is equivalent to
     /// ```
     /// # fn docs() {
-    /// let appender = tracing_appender::rolling::daily("myapp.log", "/var/log/myapp");
+    /// let appender = tracing_appender::rolling::daily("/var/log/myapp", "myapp.log");
     /// # drop(appender);
     /// # }
     /// ```
