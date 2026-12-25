@@ -1,15 +1,186 @@
 // taken from https://github.com/hyperium/http/blob/master/src/extensions.rs.
 
-use crate::sync::{RwLockReadGuard, RwLockWriteGuard};
-use alloc::{boxed::Box, fmt};
+use alloc::fmt;
 use core::{
-    any::{Any, TypeId},
+    any::TypeId,
     hash::{BuildHasherDefault, Hasher},
 };
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 
-#[allow(warnings)]
-type AnyMap = HashMap<TypeId, Box<dyn Any + Send + Sync>, BuildHasherDefault<IdHasher>>;
+use crate::{
+    registry::extensions::boxed_entry::BoxedEntry,
+    sync::{RwLockReadGuard, RwLockWriteGuard},
+};
+
+mod boxed_entry {
+    use alloc::boxed::Box;
+    use std::{mem, mem::MaybeUninit, ptr, ptr::NonNull};
+
+    /// Used to give ourselves one free bit for liveness checks.
+    #[repr(align(2))]
+    struct Aligned<T>(pub T);
+
+    /// Wrapper around an untyped pointer to avoid casting bugs.
+    ///
+    /// This type holds the pointer to a `Box<Aligned<T>>`.
+    struct ExtPtr(NonNull<()>);
+
+    impl ExtPtr {
+        fn new<T>(val: T) -> Self {
+            let mut this = {
+                // Should use into_non_null, Rust 1.99
+                let ptr = Box::into_raw(Box::new(Aligned(val)));
+                Self(unsafe { NonNull::new_unchecked(ptr) }.cast())
+            };
+            this.set_live(true);
+            this
+        }
+
+        /// <T> must be the same as was passed into [`new`]
+        unsafe fn typed<T>(&self) -> NonNull<Aligned<T>> {
+            let ptr = {
+                // Should use map_addr, Rust 1.84
+                let addr = self.0.as_ptr() as usize;
+                let addr = addr & !1; // Zero out the live bit
+                addr as *mut _
+            };
+            unsafe { NonNull::new_unchecked(ptr) }
+        }
+
+        fn live(&self) -> bool {
+            // Should use addr, Rust 1.84
+            let addr = self.0.as_ptr() as usize;
+            (addr & 1) == 1
+        }
+
+        fn set_live(&mut self, live: bool) {
+            let update = |addr: usize| if live { addr | 1 } else { addr & !1 };
+            // Should use map_addr, Rust 1.84
+            let ptr = update(self.0.as_ptr() as usize) as *mut _;
+            self.0 = unsafe { NonNull::new_unchecked(ptr) };
+        }
+    }
+
+    /// Implements a persistent untyped box whose contents may be deallocated
+    /// without freeing the memory of the box itself. There are two tricks to
+    /// this.
+    ///
+    /// The first is to wrap every type with [`Aligned`], thus ensuring that the
+    /// LSB of the ptr to the box is unused. We make use of this bit to store
+    /// the liveness of the object within the box.
+    ///
+    /// Second is the manual vtable implementation. Since [`BoxedEntry`] is
+    /// untyped, we cannot know how to drop its contents from the box pointer
+    /// alone. Thus, [`BoxedEntry`] also stores a pointer to a function that
+    /// accepts the box plus an op table (i.e. [`BoxedEntryOp`]). The op table
+    /// supports standard drops (which also drop the box) and object drops
+    /// (which only drop the object within the box). The latter is used to
+    /// support clearing the extension registry without dropping the boxes, at
+    /// which point we do not know the types of objects within the boxes.
+    pub(crate) struct BoxedEntry {
+        ptr: ExtPtr,
+        op_fn: unsafe fn(&ExtPtr, BoxedEntryOp),
+    }
+
+    enum BoxedEntryOp {
+        /// [`ExtPtr::set_live`] false must be called
+        DropLiveValue,
+        Drop,
+    }
+
+    unsafe fn run_boxed_entry_op<T>(ext: &ExtPtr, op: BoxedEntryOp) {
+        let ptr = ext.typed::<T>().as_ptr();
+        match op {
+            BoxedEntryOp::DropLiveValue => unsafe {
+                ptr::drop_in_place(ptr);
+            },
+            BoxedEntryOp::Drop => {
+                if ext.live() {
+                    unsafe {
+                        drop(Box::from_raw(ptr));
+                    }
+                } else {
+                    unsafe {
+                        drop(Box::from_raw(ptr.cast::<MaybeUninit<Aligned<T>>>()));
+                    }
+                }
+            }
+        }
+    }
+
+    // Made safe by `BoxedEntry::new`
+    unsafe impl Send for BoxedEntry {}
+    unsafe impl Sync for BoxedEntry {}
+    impl BoxedEntry {
+        pub(crate) fn new<T: Send + Sync + 'static>(val: T) -> Self {
+            Self {
+                ptr: ExtPtr::new(val),
+                op_fn: run_boxed_entry_op::<T>,
+            }
+        }
+
+        /// <T> must be the same as was passed into [`new`]
+        pub(crate) unsafe fn replace<T>(&mut self, val: T) -> Option<T> {
+            let mut ptr = unsafe { self.ptr.typed::<T>() };
+            if self.ptr.live() {
+                Some(mem::replace(unsafe { ptr.as_mut() }, Aligned(val)).0)
+            } else {
+                unsafe {
+                    ptr::write(ptr.as_ptr(), Aligned(val));
+                }
+                self.ptr.set_live(true);
+                None
+            }
+        }
+
+        /// <T> must be the same as was passed into [`new`]
+        pub(crate) unsafe fn get<T>(&self) -> Option<&T> {
+            if self.ptr.live() {
+                Some(&unsafe { self.ptr.typed::<T>().as_ref() }.0)
+            } else {
+                None
+            }
+        }
+
+        /// <T> must be the same as was passed into [`new`]
+        pub(crate) unsafe fn get_mut<T>(&mut self) -> Option<&mut T> {
+            if self.ptr.live() {
+                Some(&mut unsafe { self.ptr.typed::<T>().as_mut() }.0)
+            } else {
+                None
+            }
+        }
+
+        /// <T> must be the same as was passed into [`new`]
+        pub(crate) unsafe fn remove<T>(&mut self) -> Option<T> {
+            if self.ptr.live() {
+                self.ptr.set_live(false);
+                Some(unsafe { ptr::read(self.ptr.typed::<T>().as_ptr()) }.0)
+            } else {
+                None
+            }
+        }
+
+        pub(crate) fn clear(&mut self) {
+            if self.ptr.live() {
+                self.ptr.set_live(false);
+                unsafe {
+                    (self.op_fn)(&self.ptr, BoxedEntryOp::DropLiveValue);
+                }
+            }
+        }
+    }
+
+    impl Drop for BoxedEntry {
+        fn drop(&mut self) {
+            unsafe {
+                (self.op_fn)(&self.ptr, BoxedEntryOp::Drop);
+            }
+        }
+    }
+}
+
+type AnyMap = HashMap<TypeId, BoxedEntry, BuildHasherDefault<IdHasher>>;
 
 /// With TypeIds as keys, there's no need to hash them. They are already hashes
 /// themselves, coming from the compiler. The IdHasher holds the u64 of
@@ -95,7 +266,8 @@ impl<'a> ExtensionsMut<'a> {
         self.inner.insert(val)
     }
 
-    /// Get a mutable reference to a type previously inserted on this `ExtensionsMut`.
+    /// Get a mutable reference to a type previously inserted on this
+    /// `ExtensionsMut`.
     pub fn get_mut<T: 'static>(&mut self) -> Option<&mut T> {
         self.inner.get_mut::<T>()
     }
@@ -134,56 +306,56 @@ impl ExtensionsInner {
     /// If a extension of this type already existed, it will
     /// be returned.
     pub(crate) fn insert<T: Send + Sync + 'static>(&mut self, val: T) -> Option<T> {
-        self.map
-            .insert(TypeId::of::<T>(), Box::new(val))
-            .and_then(|boxed| {
-                #[allow(warnings)]
-                {
-                    (boxed as Box<Any + 'static>)
-                        .downcast()
-                        .ok()
-                        .map(|boxed| *boxed)
-                }
-            })
+        match self.map.entry(TypeId::of::<T>()) {
+            Entry::Occupied(mut entry) => {
+                let entry = entry.get_mut();
+                // Guaranteed to be the right T by uniqueness of TypeId
+                unsafe { entry.replace(val) }
+            }
+            Entry::Vacant(entry) => {
+                entry.insert(BoxedEntry::new(val));
+                None
+            }
+        }
     }
 
     /// Get a reference to a type previously inserted on this `Extensions`.
     pub(crate) fn get<T: 'static>(&self) -> Option<&T> {
         self.map
             .get(&TypeId::of::<T>())
-            .and_then(|boxed| (&**boxed as &(dyn Any + 'static)).downcast_ref())
+            // Guaranteed to be the right T by uniqueness of TypeId
+            .and_then(|boxed| unsafe { boxed.get() })
     }
 
-    /// Get a mutable reference to a type previously inserted on this `Extensions`.
+    /// Get a mutable reference to a type previously inserted on this
+    /// `Extensions`.
     pub(crate) fn get_mut<T: 'static>(&mut self) -> Option<&mut T> {
         self.map
             .get_mut(&TypeId::of::<T>())
-            .and_then(|boxed| (&mut **boxed as &mut (dyn Any + 'static)).downcast_mut())
+            // Guaranteed to be the right T by uniqueness of TypeId
+            .and_then(|boxed| unsafe { boxed.get_mut() })
     }
 
     /// Remove a type from this `Extensions`.
     ///
-    /// If a extension of this type existed, it will be returned.
+    /// If an extension of this type existed, it will be returned.
     pub(crate) fn remove<T: Send + Sync + 'static>(&mut self) -> Option<T> {
-        self.map.remove(&TypeId::of::<T>()).and_then(|boxed| {
-            #[allow(warnings)]
-            {
-                (boxed as Box<Any + 'static>)
-                    .downcast()
-                    .ok()
-                    .map(|boxed| *boxed)
-            }
-        })
+        self.map
+            .get_mut(&TypeId::of::<T>())
+            // Guaranteed to be the right T by uniqueness of TypeId
+            .and_then(|boxed| unsafe { boxed.remove() })
     }
 
-    /// Clear the `ExtensionsInner` in-place, dropping any elements in the map but
-    /// retaining allocated capacity.
+    /// Clear the `ExtensionsInner` in-place, dropping any elements in the map
+    /// but retaining allocated capacity.
     ///
     /// This permits the hash map allocation to be pooled by the registry so
     /// that future spans will not need to allocate new hashmaps.
     #[cfg(any(test, feature = "registry"))]
     pub(crate) fn clear(&mut self) {
-        self.map.clear();
+        for boxed in self.map.values_mut() {
+            boxed.clear();
+        }
     }
 }
 
@@ -233,8 +405,8 @@ mod tests {
 
         assert_eq!(
             extensions.map.len(),
-            0,
-            "after clear(), extensions map should have length 0"
+            3,
+            "after clear(), extensions map should have length 3"
         );
         assert_eq!(
             extensions.map.capacity(),
