@@ -93,8 +93,9 @@ use tracing_core::{
 ///     - The sole exception are the `field` and `value` directives. If a `value` is provided,
 ///       a `field` must _also_ be provided. However, the converse does not hold, as fields can
 ///       be matched without a value.
-/// - If only a level is provided, it will set the maximum level for all `Span`s and `Event`s
-///   that are not enabled by other filters.
+/// - A level on its own sets the default verbosity for all targets. For directives
+///   that specify only targets and levels, the longest matching target prefix
+///   takes precedence, regardless of the order of the directives.
 /// - A directive without a level will enable anything that it matches. This is equivalent to `=trace`.
 /// - When a crate has a dash in its name, the default target for events will be the
 ///   crate's module path as it appears in Rust. This means every dash will be replaced
@@ -110,6 +111,10 @@ use tracing_core::{
 /// - `warn,tokio::net=info` will enable all spans and events that:
 ///    - are at the level `warn` or above, *or*
 ///    - have the `tokio::net` target at the level `info` or above.
+/// - `trace,tokio=debug,tokio::net=info` enables all levels by default, but
+///   limits targets starting with `tokio` to `debug` or above. The more specific
+///   `tokio::net` directive limits targets such as `tokio::net::tcp` to `info`
+///   or above. Reversing the three directives has the same effect.
 /// - `my_crate[span_a]=trace` will enable all spans and events that:
 ///    - are within the `span_a` span or named `span_a` _if_ `span_a` has the target `my_crate`,
 ///    - at the level `trace` or above.
