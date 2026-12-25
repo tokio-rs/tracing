@@ -7,7 +7,13 @@ use crate::{
 use alloc::{fmt, format, string::String};
 use core::{any::TypeId, marker::PhantomData, ops::Deref};
 use format::{FmtSpan, TimingDisplay};
-use std::{cell::RefCell, env, eprintln, io, thread_local, time::Instant};
+use std::{
+    cell::RefCell,
+    env,
+    io::{self, Write as _},
+    thread_local,
+    time::Instant,
+};
 use tracing_core::{
     field,
     span::{Attributes, Current, Id, Record},
@@ -336,7 +342,7 @@ impl<S, N, E, W> Layer<S, N, E, W> {
             #[cfg(debug_assertions)]
             panic!("{}", ERROR);
             #[cfg(not(debug_assertions))]
-            eprintln!("{}", ERROR);
+            let _ = writeln!(io::stderr(), "{}", ERROR);
         }
 
         Self {
@@ -929,7 +935,8 @@ where
             {
                 extensions.insert(fields);
             } else {
-                eprintln!(
+                let _ = writeln!(
+                    io::stderr(),
                     "[tracing-subscriber] Unable to format the following event, ignoring: {:?}",
                     attrs
                 );
@@ -1079,7 +1086,11 @@ where
                 let res = io::Write::write_all(&mut writer, buf.as_bytes());
                 if self.log_internal_errors {
                     if let Err(e) = res {
-                        eprintln!("[tracing-subscriber] Unable to write an event to the Writer for this Subscriber! Error: {}\n", e);
+                        let _ = writeln!(
+                            io::stderr(),
+                            "[tracing-subscriber] Unable to write an event to the Writer for this Subscriber! Error: {}\n",
+                            e
+                        );
                     }
                 }
             } else if self.log_internal_errors {
@@ -1088,7 +1099,11 @@ where
                 let mut writer = self.make_writer.make_writer_for(event.metadata());
                 let res = io::Write::write_all(&mut writer, err_msg.as_bytes());
                 if let Err(e) = res {
-                    eprintln!("[tracing-subscriber] Unable to write an \"event formatting error\" to the Writer for this Subscriber! Error: {}\n", e);
+                    let _ = writeln!(
+                        io::stderr(),
+                        "[tracing-subscriber] Unable to write an \"event formatting error\" to the Writer for this Subscriber! Error: {}\n",
+                        e
+                    );
                 }
             }
 
