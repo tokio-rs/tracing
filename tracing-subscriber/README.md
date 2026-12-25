@@ -1,4 +1,4 @@
-444racing — Structured, application-level diagnostics][splash]
+![Tracing — Structured, application-level diagnostics][splash]
 
 [splash]: https://raw.githubusercontent.com/tokio-rs/tracing/main/assets/splash.svg
 
