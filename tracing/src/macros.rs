@@ -23,8 +23,7 @@ macro_rules! span {
     };
     (target: $target:expr, parent: $parent:expr, $lvl:expr, $name:expr, $($fields:tt)*) => {
         {
-            use $crate::__macro_support::Callsite as _;
-            static __CALLSITE: $crate::__macro_support::MacroCallsite = $crate::callsite2! {
+            $crate::callsite2! {
                 name: $name,
                 kind: $crate::metadata::Kind::SPAN,
                 target: $target,
@@ -32,17 +31,16 @@ macro_rules! span {
                 fields: $($fields)*
             };
             if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
-                let meta = __CALLSITE.metadata();
                 // span with explicit parent
                 $crate::Span::child_of(
                     $parent,
-                    meta,
-                    &$crate::valueset_all!(meta.fields(), $($fields)*),
+                    &META,
+                    &$crate::valueset_all!(META.fields(), $($fields)*),
                 )
             } else {
-                let span = $crate::__macro_support::__disabled_span(__CALLSITE.metadata());
+                let span = $crate::__macro_support::__disabled_span(&META);
                 $crate::if_log_enabled! { $lvl, {
-                    span.record_all(&$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                    span.record_all(&$crate::valueset_all!(META.fields(), $($fields)*));
                 }};
                 span
             }
@@ -50,8 +48,7 @@ macro_rules! span {
     };
     (target: $target:expr, $lvl:expr, $name:expr, $($fields:tt)*) => {
         {
-            use $crate::__macro_support::Callsite as _;
-            static __CALLSITE: $crate::callsite::DefaultCallsite = $crate::callsite2! {
+            $crate::callsite2! {
                 name: $name,
                 kind: $crate::metadata::Kind::SPAN,
                 target: $target,
@@ -59,16 +56,15 @@ macro_rules! span {
                 fields: $($fields)*
             };
             if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
-                let meta = __CALLSITE.metadata();
                 // span with contextual parent
                 $crate::Span::new(
-                    meta,
-                    &$crate::valueset_all!(meta.fields(), $($fields)*),
+                    &META,
+                    &$crate::valueset_all!(META.fields(), $($fields)*),
                 )
             } else {
-                let span = $crate::__macro_support::__disabled_span(__CALLSITE.metadata());
+                let span = $crate::__macro_support::__disabled_span(&META);
                 $crate::if_log_enabled! { $lvl, {
-                    span.record_all(&$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                    span.record_all(&$crate::valueset_all!(META.fields(), $($fields)*));
                 }};
                 span
             }
@@ -607,8 +603,7 @@ macro_rules! error_span {
 macro_rules! event {
     // Name / target / parent.
     (name: $name:expr, target: $target:expr, parent: $parent:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        use $crate::__macro_support::Callsite as _;
-        static __CALLSITE: $crate::__macro_support::MacroCallsite = $crate::callsite2! {
+        $crate::callsite2! {
             name: $name,
             kind: $crate::metadata::Kind::EVENT,
             target: $target,
@@ -618,24 +613,14 @@ macro_rules! event {
 
         if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
-                $crate::__tracing_log!(
-                    $lvl,
-                    __CALLSITE,
-                    &value_set
-                );
-                let meta = __CALLSITE.metadata();
+                $crate::__tracing_log!($lvl, &value_set);
                 // event with explicit parent
-                $crate::Event::child_of(
-                    $parent,
-                    meta,
-                    &value_set
-                );
-            })($crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                $crate::Event::child_of($parent, &META, &value_set);
+            })($crate::valueset_all!(META.fields(), $($fields)*));
         } else {
             $crate::__tracing_log!(
                 $lvl,
-                __CALLSITE,
-                &$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*)
+                &$crate::valueset_all!(META.fields(), $($fields)*)
             );
         }
     });
@@ -657,8 +642,7 @@ macro_rules! event {
 
     // Name / target.
     (name: $name:expr, target: $target:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        use $crate::__macro_support::Callsite as _;
-        static __CALLSITE: $crate::__macro_support::MacroCallsite = $crate::callsite2! {
+        $crate::callsite2! {
             name: $name,
             kind: $crate::metadata::Kind::EVENT,
             target: $target,
@@ -667,23 +651,15 @@ macro_rules! event {
         };
         if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
-                let meta = __CALLSITE.metadata();
                 // event with contextual parent
-                $crate::Event::dispatch(
-                    meta,
-                    &value_set
-                );
-                $crate::__tracing_log!(
-                    $lvl,
-                    __CALLSITE,
-                    &value_set
-                );
-            })($crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                $crate::Event::dispatch(&META, &value_set);
+
+                $crate::__tracing_log!($lvl, &value_set);
+            })($crate::valueset_all!(META.fields(), $($fields)*));
         } else {
             $crate::__tracing_log!(
                 $lvl,
-                __CALLSITE,
-                &$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*)
+                &$crate::valueset_all!(META.fields(), $($fields)*)
             );
         }
     });
@@ -704,8 +680,7 @@ macro_rules! event {
 
     // Target / parent.
     (target: $target:expr, parent: $parent:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        use $crate::__macro_support::Callsite as _;
-        static __CALLSITE: $crate::callsite::DefaultCallsite = $crate::callsite2! {
+        $crate::callsite2! {
             name: $crate::__macro_support::concat!(
                 "event ",
                 $crate::__macro_support::file!(),
@@ -720,24 +695,18 @@ macro_rules! event {
 
         if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
-                $crate::__tracing_log!(
-                    $lvl,
-                    __CALLSITE,
-                    &value_set
-                );
-                let meta = __CALLSITE.metadata();
+                $crate::__tracing_log!($lvl, &value_set);
                 // event with explicit parent
                 $crate::Event::child_of(
                     $parent,
-                    meta,
+                    &META,
                     &value_set
                 );
-            })($crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+            })($crate::valueset_all!(META.fields(), $($fields)*));
         } else {
             $crate::__tracing_log!(
                 $lvl,
-                __CALLSITE,
-                &$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*)
+                &$crate::valueset_all!(META.fields(), $($fields)*)
             );
         }
     });
@@ -758,8 +727,7 @@ macro_rules! event {
 
     // Name / parent.
     (name: $name:expr, parent: $parent:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        use $crate::__macro_support::Callsite as _;
-        static __CALLSITE: $crate::__macro_support::MacroCallsite = $crate::callsite2! {
+        $crate::callsite2! {
             name: $name,
             kind: $crate::metadata::Kind::EVENT,
             target: module_path!(),
@@ -769,24 +737,15 @@ macro_rules! event {
 
         if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
-                $crate::__tracing_log!(
-                    $lvl,
-                    __CALLSITE,
-                    &value_set
-                );
-                let meta = __CALLSITE.metadata();
+                $crate::__tracing_log!($lvl, &value_set);
+
                 // event with explicit parent
-                $crate::Event::child_of(
-                    $parent,
-                    meta,
-                    &value_set
-                );
-            })($crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                $crate::Event::child_of($parent, &META, &value_set);
+            })($crate::valueset_all!(META.fields(), $($fields)*));
         } else {
             $crate::__tracing_log!(
                 $lvl,
-                __CALLSITE,
-                &$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*)
+                &$crate::valueset_all!(META.fields(), $($fields)*)
             );
         }
     });
@@ -807,8 +766,7 @@ macro_rules! event {
 
     // Name.
     (name: $name:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        use $crate::__macro_support::Callsite as _;
-        static __CALLSITE: $crate::__macro_support::MacroCallsite = $crate::callsite2! {
+        $crate::callsite2! {
             name: $name,
             kind: $crate::metadata::Kind::EVENT,
             target: module_path!(),
@@ -817,23 +775,15 @@ macro_rules! event {
         };
         if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
-                let meta = __CALLSITE.metadata();
                 // event with contextual parent
-                $crate::Event::dispatch(
-                    meta,
-                    &value_set
-                );
-                $crate::__tracing_log!(
-                    $lvl,
-                    __CALLSITE,
-                    &value_set
-                );
-            })($crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                $crate::Event::dispatch(&META, &value_set);
+
+                $crate::__tracing_log!($lvl, &value_set);
+            })($crate::valueset_all!(META.fields(), $($fields)*));
         } else {
             $crate::__tracing_log!(
                 $lvl,
-                __CALLSITE,
-                &$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*)
+                &$crate::valueset_all!(META.fields(), $($fields)*)
             );
         }
     });
@@ -853,8 +803,7 @@ macro_rules! event {
 
     // Target.
     (target: $target:expr, $lvl:expr, { $($fields:tt)* } )=> ({
-        use $crate::__macro_support::Callsite as _;
-        static __CALLSITE: $crate::callsite::DefaultCallsite = $crate::callsite2! {
+        $crate::callsite2! {
             name: $crate::__macro_support::concat!(
                 "event ",
                 $crate::__macro_support::file!(),
@@ -868,23 +817,15 @@ macro_rules! event {
         };
         if $crate::__macro_support::level_and_interest_enabled($lvl, &__CALLSITE) {
             (|value_set: $crate::field::ValueSet| {
-                let meta = __CALLSITE.metadata();
                 // event with contextual parent
-                $crate::Event::dispatch(
-                    meta,
-                    &value_set
-                );
-                $crate::__tracing_log!(
-                    $lvl,
-                    __CALLSITE,
-                    &value_set
-                );
-            })($crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*));
+                $crate::Event::dispatch(&META, &value_set);
+
+                $crate::__tracing_log!($lvl, &value_set);
+            })($crate::valueset_all!(META.fields(), $($fields)*));
         } else {
             $crate::__tracing_log!(
                 $lvl,
-                __CALLSITE,
-                &$crate::valueset_all!(__CALLSITE.metadata().fields(), $($fields)*)
+                &$crate::valueset_all!(META.fields(), $($fields)*)
             );
         }
     });
@@ -1182,8 +1123,7 @@ macro_rules! span_enabled {
 macro_rules! enabled {
     (kind: $kind:expr, target: $target:expr, $lvl:expr, { $($fields:tt)* } )=> ({
         if $crate::__macro_support::is_level_enabled($lvl) {
-            use $crate::__macro_support::Callsite as _;
-            static __CALLSITE: $crate::callsite::DefaultCallsite = $crate::callsite2! {
+            $crate::callsite2! {
                 name: $crate::__macro_support::concat!(
                     "enabled ",
                     $crate::__macro_support::file!(),
@@ -1195,12 +1135,8 @@ macro_rules! enabled {
                 level: $lvl,
                 fields: $($fields)*
             };
-            let meta = __CALLSITE.metadata();
-            if $crate::__macro_support::__is_enabled(meta, __CALLSITE.interest()) {
-                $crate::dispatcher::get_default(|current| current.enabled(meta))
-            } else {
-                false
-            }
+            $crate::__macro_support::__is_enabled(&META, __CALLSITE.interest()) &&
+                $crate::dispatcher::get_default(|current| current.enabled(&META))
         } else {
             false
         }
@@ -2751,7 +2687,7 @@ macro_rules! callsite2 {
         target: $target:expr,
         level: $lvl:expr,
         fields: $($fields:tt)*
-    ) => {{
+    ) => {
         static META: $crate::Metadata<'static> = {
             $crate::metadata! {
                 name: $name,
@@ -2762,8 +2698,8 @@ macro_rules! callsite2 {
                 kind: $kind,
             }
         };
-        $crate::callsite::DefaultCallsite::new(&META)
-    }};
+        static __CALLSITE: $crate::callsite::DefaultCallsite = $crate::callsite::DefaultCallsite::new(&META);
+    };
 }
 
 // We don't use this internally but at least aws-sdk-s3 depends on it :(
@@ -3217,19 +3153,18 @@ macro_rules! __tracing_stringify {
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __tracing_log {
-    ($level:expr, $callsite:expr, $value_set:expr) => {};
+    ($level:expr, $value_set:expr) => {};
 }
 
 #[cfg(feature = "log")]
 #[doc(hidden)]
 #[macro_export]
 macro_rules! __tracing_log {
-    ($level:expr, $callsite:expr, $value_set:expr) => {
-        let meta = $callsite.metadata();
+    ($level:expr, $value_set:expr) => {
         if let ::core::option::Option::Some((logger, log_meta)) =
-            $crate::__macro_support::logger_for_tracing_log($level, &meta)
+            $crate::__macro_support::logger_for_tracing_log($level, &META)
         {
-            $crate::__macro_support::__tracing_log(meta, logger, log_meta, $value_set)
+            $crate::__macro_support::__tracing_log(&META, logger, log_meta, $value_set)
         }
     };
 }
