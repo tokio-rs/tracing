@@ -60,6 +60,11 @@ where
         self.0.record_bool(field, value)
     }
 
+    #[inline]
+    fn record_bytes(&mut self, field: &Field, value: &[u8]) {
+        self.0.record_bytes(field, value)
+    }
+
     /// Visit a string value.
     fn record_str(&mut self, field: &Field, value: &str) {
         if field.name() == "message" {
