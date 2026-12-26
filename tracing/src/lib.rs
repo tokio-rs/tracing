@@ -987,8 +987,7 @@ pub mod subscriber;
 
 #[doc(hidden)]
 pub mod __macro_support {
-    pub use crate::callsite::Callsite;
-    use crate::{subscriber::Interest, Metadata};
+    use crate::{subscriber::Interest, Metadata, Callsite};
     use core::{fmt, str};
     // Re-export the `core` functions that are used in macros. This allows
     // a crate to be named `core` and avoid name clashes.
