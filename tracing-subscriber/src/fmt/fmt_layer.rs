@@ -2,9 +2,9 @@ use crate::{
     field::RecordFields,
     fmt::{format, FormatEvent, FormatFields, MakeWriter, TestWriter},
     layer::{self, Context},
-    registry::{self, LookupSpan, SpanRef},
+    registry::{self, Extensions, ExtensionsMut, LookupSpan, SpanRef},
 };
-use alloc::{fmt, format, string::String};
+use alloc::{fmt, format, string::String, vec, vec::Vec};
 use core::{any::TypeId, marker::PhantomData, ops::Deref};
 use format::{FmtSpan, TimingDisplay};
 use std::{cell::RefCell, env, eprintln, io, thread_local, time::Instant};
@@ -865,6 +865,73 @@ impl<E: ?Sized> FormattedFields<E> {
     }
 }
 
+impl<E: ?Sized + 'static> FormattedFields<E> {
+    fn has_ansi_config(&self, ansi: bool, sanitized: bool) -> bool {
+        self.was_ansi == ansi && self.was_ansi_sanitized == sanitized
+    }
+
+    /// Returns the version of the span's fields that was formatted with the
+    /// ANSI configuration of `writer`, or the shared version if there is none.
+    pub(super) fn for_writer<'a>(
+        extensions: &'a Extensions<'_>,
+        writer: &format::Writer<'_>,
+    ) -> Option<&'a Self> {
+        let (ansi, sanitized) = (writer.has_ansi_escapes(), writer.sanitizes_ansi_escapes());
+        let shared = extensions.get::<Self>()?;
+        if shared.has_ansi_config(ansi, sanitized) {
+            return Some(shared);
+        }
+        extensions
+            .get::<OtherFormattedFields<E>>()
+            .and_then(|other| {
+                let mut other = other.0.iter();
+                other.find(|fields| fields.has_ansi_config(ansi, sanitized))
+            })
+            .or(Some(shared))
+    }
+
+    /// Like [`FormattedFields::for_writer`], but returns a mutable reference.
+    fn for_config_mut<'a>(
+        extensions: &'a mut ExtensionsMut<'_>,
+        ansi: bool,
+        sanitized: bool,
+    ) -> Option<&'a mut Self> {
+        if !extensions
+            .get_mut::<Self>()?
+            .has_ansi_config(ansi, sanitized)
+        {
+            let index = extensions
+                .get_mut::<OtherFormattedFields<E>>()
+                .and_then(|other| {
+                    let mut other = other.0.iter();
+                    other.position(|fields| fields.has_ansi_config(ansi, sanitized))
+                });
+            if let Some(index) = index {
+                return extensions
+                    .get_mut::<OtherFormattedFields<E>>()
+                    .map(|other| &mut other.0[index]);
+            }
+        }
+        extensions.get_mut::<Self>()
+    }
+
+    /// Stores these fields in addition to versions with another ANSI configuration.
+    fn insert_into(self, extensions: &mut ExtensionsMut<'_>) {
+        if extensions.get_mut::<Self>().is_none() {
+            extensions.insert(self);
+        } else if let Some(other) = extensions.get_mut::<OtherFormattedFields<E>>() {
+            other.0.push(self);
+        } else {
+            extensions.insert(OtherFormattedFields(vec![self]));
+        }
+    }
+}
+
+/// Versions of a span's fields for layers that use the same formatter as the
+/// layer that stored the span's [`FormattedFields`], but another ANSI
+/// configuration.
+struct OtherFormattedFields<E: ?Sized>(Vec<FormattedFields<E>>);
+
 impl<E: ?Sized> fmt::Debug for FormattedFields<E> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("FormattedFields")
@@ -918,7 +985,15 @@ where
         let span = ctx.span(id).expect("Span not found, this is a bug");
         let mut extensions = span.extensions_mut();
 
-        if extensions.get_mut::<FormattedFields<N>>().is_none() {
+        let is_formatted = FormattedFields::<N>::for_config_mut(
+            &mut extensions,
+            self.is_ansi,
+            self.ansi_sanitization,
+        )
+        .is_some_and(|fields| {
+            fields.has_ansi_config(self.is_ansi, self.ansi_sanitization)
+        });
+        if !is_formatted {
             let mut fields = FormattedFields::<N>::new(String::new());
             fields.was_ansi = self.is_ansi;
             fields.was_ansi_sanitized = self.ansi_sanitization;
@@ -927,7 +1002,7 @@ where
                 .format_fields(fields.as_writer(), attrs)
                 .is_ok()
             {
-                extensions.insert(fields);
+                fields.insert_into(&mut extensions);
             } else {
                 eprintln!(
                     "[tracing-subscriber] Unable to format the following event, ignoring: {:?}",
@@ -955,7 +1030,11 @@ where
     fn on_record(&self, id: &Id, values: &Record<'_>, ctx: Context<'_, S>) {
         let span = ctx.span(id).expect("Span not found, this is a bug");
         let mut extensions = span.extensions_mut();
-        if let Some(fields) = extensions.get_mut::<FormattedFields<N>>() {
+        if let Some(fields) = FormattedFields::<N>::for_config_mut(
+            &mut extensions,
+            self.is_ansi,
+            self.ansi_sanitization,
+        ) {
             let _ = self.fmt_fields.add_fields(fields, values);
             return;
         }

@@ -339,3 +339,86 @@ fn ansi_sanitization_can_be_disabled_for_pretty_messages() {
         "Pretty formatter message should pass through when sanitization is disabled"
     );
 }
+
+/// Layers that share a field formatter type but have different ANSI settings
+/// each write span fields with their own setting, whichever layer comes first.
+#[cfg(feature = "ansi")]
+#[test]
+fn layers_with_different_ansi_settings_format_span_fields_separately() {
+    use tracing_subscriber::{fmt, prelude::*, registry::Registry, Layer};
+
+    type BoxedLayer = Box<dyn Layer<Registry> + Send + Sync>;
+
+    fn full(writer: &TestWriter, ansi: bool) -> BoxedLayer {
+        let layer = fmt::layer().without_time().with_writer(writer.clone());
+        layer.with_ansi(ansi).boxed()
+    }
+
+    fn compact(writer: &TestWriter, ansi: bool) -> BoxedLayer {
+        let layer = fmt::layer().without_time().with_writer(writer.clone());
+        layer.compact().with_ansi(ansi).boxed()
+    }
+
+    fn pretty(writer: &TestWriter, ansi: bool) -> BoxedLayer {
+        let layer = fmt::layer().without_time().with_writer(writer.clone());
+        layer.pretty().with_ansi(ansi).boxed()
+    }
+
+    for make_layer in [full, compact, pretty] {
+        for ansi_first in [true, false] {
+            let (first, second) = (TestWriter::new(), TestWriter::new());
+            let subscriber = tracing_subscriber::registry().with(vec![
+                make_layer(&first, ansi_first),
+                make_layer(&second, !ansi_first),
+            ]);
+
+            tracing::subscriber::with_default(subscriber, || {
+                let span = tracing::info_span!("span", id = 1, status = tracing::field::Empty);
+                span.record("status", 200);
+                let _entered = span.enter();
+                tracing::info!("hello");
+            });
+
+            let (ansi, plain) = if ansi_first {
+                (first.get_output(), second.get_output())
+            } else {
+                (second.get_output(), first.get_output())
+            };
+            assert!(
+                !plain.contains('\x1b'),
+                "unexpected ANSI codes: {:?}",
+                plain
+            );
+            for field in ["id", "status"] {
+                assert_eq!(plain.matches(field).count(), 1, "{:?}", plain);
+                assert_eq!(ansi.matches(field).count(), 1, "{:?}", ansi);
+                // The field name is styled, so an escape sequence follows it.
+                assert!(ansi.contains(&format!("{}\x1b[0m", field)), "{:?}", ansi);
+            }
+        }
+    }
+}
+
+/// A layer without ANSI sanitization doesn't turn it off for other layers.
+#[test]
+fn layers_with_different_ansi_sanitization_format_span_fields_separately() {
+    use tracing_subscriber::{fmt, prelude::*};
+
+    let (raw, sanitized) = (TestWriter::new(), TestWriter::new());
+    let subscriber = tracing_subscriber::registry()
+        .with(
+            fmt::layer()
+                .with_writer(raw.clone())
+                .with_ansi(false)
+                .with_ansi_sanitization(false),
+        )
+        .with(fmt::layer().with_writer(sanitized.clone()).with_ansi(false));
+
+    tracing::subscriber::with_default(subscriber, || {
+        let _span = tracing::info_span!("span", message = "\x1b[31mred").entered();
+        tracing::info!("hello");
+    });
+
+    assert!(raw.get_output().contains("\x1b[31mred"));
+    assert!(!sanitized.get_output().contains('\x1b'));
+}

@@ -321,8 +321,7 @@ where
             }
 
             let ext = span.extensions();
-            let fields = &ext
-                .get::<FormattedFields<N>>()
+            let fields = FormattedFields::<N>::for_writer(&ext, &writer)
                 .expect("Unable to find FormattedFields in extensions; this is a bug");
             if !fields.is_empty() {
                 write!(writer, " {} {}", dimmed.paint("with"), fields)?;
