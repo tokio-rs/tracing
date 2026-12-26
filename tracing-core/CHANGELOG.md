@@ -1,3 +1,18 @@
+# 0.1.37 (December 11, 2026)
+
+### Changed
+
+- Use const initializers instead of `once_cell` ([#3314])
+- Bump MSRV to 1.71 ([#3629])
+
+### Fixed
+
+- Don't report out-of-range fields as contained ([#3665])
+
+[#3314]: https://github.com/tokio-rs/tracing/pull/3314
+[#3629]: https://github.com/tokio-rs/tracing/pull/3629
+[#3665]: https://github.com/tokio-rs/tracing/pull/3665
+
 # 0.1.36 (December 18, 2025)
 
 - Fix `record_all` panic ([#3432])

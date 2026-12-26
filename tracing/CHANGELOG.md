@@ -1,3 +1,27 @@
+# 0.1.45 (December 14, 2026)
+
+### Added
+
+- Add `Instrumented::span_and_inner_pin_mut` ([#3475])
+
+### Changed
+
+- Use a function to convert from `Level` to `log::Level` to reduce the amount of generated code ([#3603])
+- Bump MSRV to 1.71 ([#3629])
+- Simplify check for interest before creating events/spans/logging/etc in macros ([#3626])
+- **core**: Use const initializers instead of `once_cell` ([#3314])
+
+### Documented
+
+- Recommend configuring `await-holding-invalid-types` lint ([#3463])
+
+[#3314]: https://github.com/tokio-rs/tracing/pull/3314
+[#3463]: https://github.com/tokio-rs/tracing/pull/3463
+[#3475]: https://github.com/tokio-rs/tracing/pull/3475
+[#3603]: https://github.com/tokio-rs/tracing/pull/3603
+[#3626]: https://github.com/tokio-rs/tracing/pull/3626
+[#3629]: https://github.com/tokio-rs/tracing/pull/3629
+
 # 0.1.44 (December 18, 2025)
 
 ### Fixed

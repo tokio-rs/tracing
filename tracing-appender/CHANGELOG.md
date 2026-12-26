@@ -1,3 +1,11 @@
+# 0.2.6 (December 15, 2026)
+
+### Documented
+
+- Document that the rolling appender constructors panic ([#3632])
+
+[#3632]: https://github.com/tokio-rs/tracing/pull/3632
+
 # 0.2.5 (April 17, 2026)
 
 ### Added

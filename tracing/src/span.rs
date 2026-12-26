@@ -167,6 +167,9 @@
 //! // Although we have currently entered "bar", "baz"'s parent span
 //! // will be "foo".
 //! let baz = span!(parent: &foo, Level::INFO, "baz");
+//!
+//! // Use `parent: None` to start a new root span even though `bar` is entered.
+//! let separate_root = span!(parent: None, Level::INFO, "separate_root");
 //! ```
 //!
 //! A child span should typically be considered _part_ of its parent. For

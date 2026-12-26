@@ -494,3 +494,71 @@ fn manual_box_pin() {
 
     handle.assert_finished();
 }
+
+// Reproduces https://github.com/tokio-rs/tracing/issues/2717
+#[test]
+fn async_fn_mut_arg_reassigned_to_local_borrow() {
+    #[instrument]
+    #[allow(unused_assignments)]
+    async fn longest_len(mut arg: &str, other: usize) -> usize {
+        let local = "a local string".to_string();
+        if other > 0 {
+            arg = &local;
+        }
+        arg.len()
+    }
+
+    #[instrument(err, ret)]
+    #[allow(unused_assignments)]
+    async fn with_err_and_ret(mut arg: &str) -> Result<usize, String> {
+        let local = "a local string".to_string();
+        arg = &local;
+        Ok(arg.len())
+    }
+
+    // a `mut` parameter that is only used by value must not trigger
+    // `unused_mut` on the rewritten signature
+    #[instrument]
+    #[deny(unused_mut)]
+    #[allow(dead_code)]
+    async fn counts_up(mut n: usize) -> usize {
+        n += 1;
+        n
+    }
+
+    let span = expect::span().named("longest_len");
+    let span2 = expect::span().named("with_err_and_ret");
+    let (subscriber, handle) = subscriber::mock()
+        .new_span(
+            span.clone().with_fields(
+                expect::field("arg")
+                    .with_value(&"short")
+                    .and(expect::field("other").with_value(&1_usize)),
+            ),
+        )
+        .enter(span.clone())
+        .exit(span.clone())
+        .enter(span.clone())
+        .exit(span.clone())
+        .drop_span(span)
+        .new_span(
+            span2
+                .clone()
+                .with_fields(expect::field("arg").with_value(&"short")),
+        )
+        .enter(span2.clone())
+        .event(expect::event().with_fields(expect::field("return")))
+        .exit(span2.clone())
+        .enter(span2.clone())
+        .exit(span2.clone())
+        .drop_span(span2)
+        .only()
+        .run_with_handle();
+
+    with_default(subscriber, || {
+        assert_eq!(block_on_future(longest_len("short", 1)), 14);
+        assert_eq!(block_on_future(with_err_and_ret("short")), Ok(14));
+    });
+
+    handle.assert_finished();
+}
