@@ -473,6 +473,19 @@ please let us know!)
 undergoing active development. They may be less stable than `tracing` and
 `tracing-core`.
 
+### Library Support
+
+Here are two examples of libraries with built-in support for `tracing`.
+
+- In `tonic`, use [`Server::trace_fn`] to create a span from each incoming
+  request and instrument its response future.
+- With `tower`'s `buffer` feature, [`Buffer`] captures the current span when
+  you send a request. Its worker enters that span when it calls the inner
+  service.
+
+[`Server::trace_fn`]: https://docs.rs/tonic/latest/tonic/transport/struct.Server.html#method.trace_fn
+[`Buffer`]: https://docs.rs/tower/latest/tower/buffer/struct.Buffer.html
+
 ## External Resources
 
 This is a list of links to blog posts, conference talks, and tutorials about
