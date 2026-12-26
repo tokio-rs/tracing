@@ -2,6 +2,7 @@
 mod boxed;
 mod downcast_raw;
 mod filter_scopes;
+mod nested_event;
 mod option;
 mod per_event;
 mod targets;
