@@ -103,7 +103,9 @@ where
     }
 
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        if self.layer.enabled(metadata, self.ctx()) {
+        #[cfg(feature = "registry")]
+        filter::FilterState::enter_enabled_dispatch();
+        let enabled = if self.layer.enabled(metadata, self.ctx()) {
             // if the outer layer enables the callsite metadata, ask the subscriber.
             self.inner.enabled(metadata)
         } else {
@@ -116,7 +118,10 @@ where
             filter::FilterState::clear_enabled();
 
             false
-        }
+        };
+        #[cfg(feature = "registry")]
+        filter::FilterState::leave_enabled_dispatch();
+        enabled
     }
 
     fn max_level_hint(&self) -> Option<LevelFilter> {
@@ -144,18 +149,33 @@ where
     }
 
     fn event_enabled(&self, event: &Event<'_>) -> bool {
-        if self.layer.event_enabled(event, self.ctx()) {
+        #[cfg(feature = "registry")]
+        {
+            filter::FilterState::restore_stashed_enabled_pass(event);
+            filter::FilterState::enter_event_dispatch();
+        }
+        let enabled = if self.layer.event_enabled(event, self.ctx()) {
             // if the outer layer enables the event, ask the inner subscriber.
             self.inner.event_enabled(event)
         } else {
             // otherwise, the event is disabled by this layer
             false
-        }
+        };
+        #[cfg(feature = "registry")]
+        filter::FilterState::leave_event_dispatch();
+        enabled
     }
 
     fn event(&self, event: &Event<'_>) {
+        #[cfg(feature = "registry")]
+        filter::FilterState::enter_event_dispatch();
         self.inner.event(event);
         self.layer.on_event(event, self.ctx());
+        #[cfg(feature = "registry")]
+        {
+            filter::FilterState::leave_event_dispatch();
+            filter::FilterState::clear_stashed_enabled_pass(event);
+        }
     }
 
     fn enter(&self, span: &span::Id) {

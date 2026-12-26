@@ -227,9 +227,11 @@ impl Subscriber for Registry {
         Interest::always()
     }
 
-    fn enabled(&self, _: &Metadata<'_>) -> bool {
+    fn enabled(&self, metadata: &Metadata<'_>) -> bool {
         if self.has_per_layer_filters() {
-            return FilterState::event_enabled();
+            let enabled = FilterState::event_enabled();
+            FilterState::stash_enabled_pass(metadata);
+            return enabled;
         }
         true
     }
