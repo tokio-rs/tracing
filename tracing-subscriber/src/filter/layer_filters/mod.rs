@@ -1154,9 +1154,12 @@ impl FilterState {
                 let enabled = this.enabled.get().any_enabled();
                 #[cfg(debug_assertions)]
                 {
-                    if this.counters.in_filter_pass.get() == 0 {
-                        debug_assert_eq!(this.enabled.get(), FilterMap::new());
-                    }
+                    // Note that we cannot assert that the `FilterMap` is
+                    // empty when `in_filter_pass` is 0 here: if a callsite's
+                    // interest is `always`, `enabled` is skipped, but a
+                    // filter may still disable the event in `event_enabled`,
+                    // which records that in the `FilterMap` without starting
+                    // a filter pass.
 
                     // Nothing enabled this event, we won't tick back down the
                     // counter in `did_enable`. Reset it.
@@ -1191,7 +1194,11 @@ impl FilterState {
         #[cfg(debug_assertions)]
         {
             let in_current_pass = self.counters.in_filter_pass.get();
-            if in_current_pass <= 1 {
+            // If `in_current_pass` is 0, `enabled` was skipped for this
+            // callsite (its interest is `always`), so other layers may not
+            // have consumed their bits from the `FilterMap` yet, and we
+            // cannot assert that it is empty.
+            if in_current_pass == 1 {
                 debug_assert_eq!(self.enabled.get(), FilterMap::new());
             }
             self.counters
