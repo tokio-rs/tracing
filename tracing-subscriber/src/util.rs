@@ -151,6 +151,6 @@ impl fmt::Display for TryInitError {
 #[cfg(feature = "std")]
 impl Error for TryInitError {
     fn source(&self) -> Option<&(dyn Error + 'static)> {
-        self.inner.source()
+        Some(&*self.inner)
     }
 }
