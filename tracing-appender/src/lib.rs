@@ -197,6 +197,6 @@ pub fn non_blocking<T: Write + Send + 'static>(writer: T) -> (NonBlocking, Worke
 
 #[derive(Debug)]
 pub(crate) enum Msg {
-    Line(Vec<u8>),
+    Line(Box<[u8]>),
     Shutdown,
 }

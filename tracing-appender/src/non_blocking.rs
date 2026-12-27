@@ -239,11 +239,11 @@ impl std::io::Write for NonBlocking {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let buf_size = buf.len();
         if self.is_lossy {
-            if self.channel.try_send(Msg::Line(buf.to_vec())).is_err() {
+            if self.channel.try_send(Msg::Line(Box::from(buf))).is_err() {
                 self.error_counter.incr_saturating();
             }
         } else {
-            return match self.channel.send(Msg::Line(buf.to_vec())) {
+            return match self.channel.send(Msg::Line(Box::from(buf))) {
                 Ok(_) => Ok(buf_size),
                 Err(_) => Err(io::Error::from(io::ErrorKind::Other)),
             };
@@ -344,6 +344,12 @@ mod test {
     use std::sync::mpsc;
     use std::thread;
     use std::time::Duration;
+
+    #[test]
+    fn queued_message_size() {
+        // The channel reserves space for every message up front.
+        assert!(std::mem::size_of::<Msg>() <= std::mem::size_of::<&[u8]>());
+    }
 
     struct MockWriter {
         tx: mpsc::SyncSender<String>,
