@@ -5,6 +5,36 @@ use alloc::{string::String, vec::Vec};
 
 use core::{cmp::Ordering, fmt, iter::FromIterator, slice, str::FromStr};
 use tracing_core::{Level, Metadata};
+
+/// Splits a comma-separated list of directives.
+///
+/// The fields in `[span{a,b}]` are also separated by commas, so commas inside a
+/// closed `{...}]` group do not end a directive.
+pub(crate) fn split_directives(dirs: &str) -> impl Iterator<Item = &str> {
+    let mut rest = Some(dirs);
+    core::iter::from_fn(move || {
+        let dirs = rest?;
+        let mut from = 0;
+        while let Some(i) = dirs[from..].find(&[',', '{'][..]) {
+            let i = from + i;
+            if dirs[i..].starts_with(',') {
+                rest = Some(&dirs[i + 1..]);
+                return Some(&dirs[..i]);
+            }
+
+            from = i + 1;
+            if let Some(len) = dirs[from..].find('}') {
+                let end = from + len + 1;
+                if !dirs[from..end].contains('{') && dirs[end..].starts_with(']') {
+                    from = end;
+                }
+            }
+        }
+        rest = None;
+        Some(dirs)
+    })
+}
+
 /// Indicates that a string could not be parsed as a filtering directive.
 #[derive(Debug)]
 pub struct ParseError {
