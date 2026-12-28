@@ -11,6 +11,7 @@
 //! [`slog-term`]: https://docs.rs/slog-term/2.4.0/slog_term/
 //! [`slog` README]: https://github.com/slog-rs/slog#terminal-output-example
 use nu_ansi_term::{Color, Style};
+use time::{format_description::well_known::Rfc3339, OffsetDateTime};
 use tracing::{
     field::{Field, Visit},
     Id, Level, Subscriber,
@@ -254,7 +255,11 @@ impl Subscriber for SloggishSubscriber {
         write!(
             &mut stderr,
             "{timestamp} {level} {target}",
-            timestamp = humantime::format_rfc3339_seconds(SystemTime::now()),
+            timestamp = OffsetDateTime::from(SystemTime::now())
+                .replace_nanosecond(0)
+                .unwrap()
+                .format(&Rfc3339)
+                .unwrap(),
             level = ColorLevel(event.metadata().level()),
             target = event.metadata().target(),
         )

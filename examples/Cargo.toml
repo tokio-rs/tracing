@@ -39,7 +39,7 @@ argh = "0.1.8"
 
 # sloggish example
 nu-ansi-term = "0.50.0"
-humantime = "2.1.0"
+time = { version = "0.3.2", features = ["formatting"] }
 log = "0.4.17"
 
 # inferno example
