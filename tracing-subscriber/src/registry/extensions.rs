@@ -30,13 +30,19 @@ mod boxed_entry {
             let mut this = {
                 // Should use into_non_null, Rust 1.99
                 let ptr = Box::into_raw(Box::new(Aligned(val)));
+                // SAFETY: `Box::into_raw` is guaranteed to provide a properly
+                // aligned non-null pointer.
                 Self(unsafe { NonNull::new_unchecked(ptr) }.cast())
             };
             this.set_live(true);
             this
         }
 
-        /// <T> must be the same as was passed into [`new`]
+        /// Get the original typed object
+        ///
+        /// # Safety
+        ///
+        /// <T> must be the same type as was used in [`new`]
         unsafe fn typed<T>(&self) -> NonNull<Aligned<T>> {
             let ptr = {
                 // Should use map_addr, Rust 1.84
@@ -44,6 +50,9 @@ mod boxed_entry {
                 let addr = addr & !1; // Zero out the live bit
                 addr as *mut _
             };
+            // SAFETY: ExtPtr holds a NonNull pointing to Aligned -> the LSB
+            // must have been zero at construction -> the zeroing out above
+            // restores the original pointer
             unsafe { NonNull::new_unchecked(ptr) }
         }
 
@@ -57,6 +66,9 @@ mod boxed_entry {
             let update = |addr: usize| if live { addr | 1 } else { addr & !1 };
             // Should use map_addr, Rust 1.84
             let ptr = update(self.0.as_ptr() as usize) as *mut _;
+            // SAFETY: ExtPtr holds a NonNull pointing to Aligned -> some bit
+            // that is not the LSB must be set -> changing the LSB does not
+            // affect nullness
             self.0 = unsafe { NonNull::new_unchecked(ptr) };
         }
     }
@@ -79,15 +91,25 @@ mod boxed_entry {
     /// which point we do not know the types of objects within the boxes.
     pub(crate) struct BoxedEntry {
         ptr: ExtPtr,
+        // SAFETY: see `run_boxed_entry_op`
         op_fn: unsafe fn(&ExtPtr, BoxedEntryOp),
     }
 
     enum BoxedEntryOp {
-        /// [`ExtPtr::set_live`] false must be called
+        /// [`ExtPtr::set_live`] false must be called too and the object must
+        /// have been live (the ordering between this op and the set_live call
+        /// does not matter)
         DropLiveValue,
+        /// No further operations on/with the ExtPtr or its object may be
+        /// performed
         Drop,
     }
 
+    /// Run a BoxedEntryOp monomorphized for <T>
+    ///
+    /// # Safety
+    ///
+    /// See invariants on [`BoxedEntryOp`]
     unsafe fn run_boxed_entry_op<T>(ext: &ExtPtr, op: BoxedEntryOp) {
         let ptr = ext.typed::<T>().as_ptr();
         match op {
@@ -108,7 +130,7 @@ mod boxed_entry {
         }
     }
 
-    // Made safe by `BoxedEntry::new`
+    // SAFETY: these bounds are required in `BoxedEntry::new`
     unsafe impl Send for BoxedEntry {}
     unsafe impl Sync for BoxedEntry {}
     impl BoxedEntry {
@@ -119,7 +141,11 @@ mod boxed_entry {
             }
         }
 
-        /// <T> must be the same as was passed into [`new`]
+        /// Like [`mem::replace`]
+        ///
+        /// # Safety
+        ///
+        /// <T> must be the same type as was used in [`new`]
         pub(crate) unsafe fn replace<T>(&mut self, val: T) -> Option<T> {
             let mut ptr = unsafe { self.ptr.typed::<T>() };
             if self.ptr.live() {
@@ -133,7 +159,11 @@ mod boxed_entry {
             }
         }
 
-        /// <T> must be the same as was passed into [`new`]
+        /// Get the object, if present
+        ///
+        /// # Safety
+        ///
+        /// <T> must be the same type as was used in [`new`]
         pub(crate) unsafe fn get<T>(&self) -> Option<&T> {
             if self.ptr.live() {
                 Some(&unsafe { self.ptr.typed::<T>().as_ref() }.0)
@@ -142,7 +172,11 @@ mod boxed_entry {
             }
         }
 
-        /// <T> must be the same as was passed into [`new`]
+        /// Get the object mutably, if present
+        ///
+        /// # Safety
+        ///
+        /// <T> must be the same type as was used in [`new`]
         pub(crate) unsafe fn get_mut<T>(&mut self) -> Option<&mut T> {
             if self.ptr.live() {
                 Some(&mut unsafe { self.ptr.typed::<T>().as_mut() }.0)
@@ -151,8 +185,12 @@ mod boxed_entry {
             }
         }
 
-        /// <T> must be the same as was passed into [`new`]
-        pub(crate) unsafe fn remove<T>(&mut self) -> Option<T> {
+        /// Like [`mem::take`], but doesn't require a replacement object
+        ///
+        /// # Safety
+        ///
+        /// <T> must be the same type as was used in [`new`]
+        pub(crate) unsafe fn take<T>(&mut self) -> Option<T> {
             if self.ptr.live() {
                 self.ptr.set_live(false);
                 Some(unsafe { ptr::read(self.ptr.typed::<T>().as_ptr()) }.0)
@@ -309,7 +347,7 @@ impl ExtensionsInner {
         match self.map.entry(TypeId::of::<T>()) {
             Entry::Occupied(mut entry) => {
                 let entry = entry.get_mut();
-                // Guaranteed to be the right T by uniqueness of TypeId
+                // SAFETY: guaranteed to be the right T by uniqueness of TypeId
                 unsafe { entry.replace(val) }
             }
             Entry::Vacant(entry) => {
@@ -323,7 +361,7 @@ impl ExtensionsInner {
     pub(crate) fn get<T: 'static>(&self) -> Option<&T> {
         self.map
             .get(&TypeId::of::<T>())
-            // Guaranteed to be the right T by uniqueness of TypeId
+            // SAFETY: guaranteed to be the right T by uniqueness of TypeId
             .and_then(|boxed| unsafe { boxed.get() })
     }
 
@@ -332,7 +370,7 @@ impl ExtensionsInner {
     pub(crate) fn get_mut<T: 'static>(&mut self) -> Option<&mut T> {
         self.map
             .get_mut(&TypeId::of::<T>())
-            // Guaranteed to be the right T by uniqueness of TypeId
+            // SAFETY: guaranteed to be the right T by uniqueness of TypeId
             .and_then(|boxed| unsafe { boxed.get_mut() })
     }
 
@@ -342,8 +380,8 @@ impl ExtensionsInner {
     pub(crate) fn remove<T: Send + Sync + 'static>(&mut self) -> Option<T> {
         self.map
             .get_mut(&TypeId::of::<T>())
-            // Guaranteed to be the right T by uniqueness of TypeId
-            .and_then(|boxed| unsafe { boxed.remove() })
+            // SAFETY: guaranteed to be the right T by uniqueness of TypeId
+            .and_then(|boxed| unsafe { boxed.take() })
     }
 
     /// Clear the `ExtensionsInner` in-place, dropping any elements in the map
