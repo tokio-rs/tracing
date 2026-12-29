@@ -89,6 +89,27 @@ fn level_filter_event_with_target() {
 }
 
 #[test]
+fn target_matches_prefix() {
+    let filter: EnvFilter = "tide::server=info".parse().expect("filter should parse");
+    let (subscriber, finished) = subscriber::mock()
+        .event(expect::event().with_target("tide::server"))
+        .event(expect::event().with_target("tide::server::http"))
+        .event(expect::event().with_target("tide::serverless"))
+        .only()
+        .run_with_handle();
+
+    with_default(subscriber.with(filter), || {
+        tracing::info!(target: "tide::server", "exact match");
+        tracing::info!(target: "tide::server::http", "nested module");
+        tracing::info!(target: "tide::serverless", "string prefix within a segment");
+        tracing::info!(target: "tide", "shorter than the prefix");
+        tracing::info!(target: "tide::api::server", "different prefix");
+    });
+
+    finished.assert_finished();
+}
+
+#[test]
 fn level_filter_event_with_target_and_span_global() {
     let filter: EnvFilter = "info,stuff[cool_span]=debug"
         .parse()
