@@ -140,7 +140,11 @@ impl Directive {
 
         use ParseState::*;
         let mut state = Start;
-        for (i, c) in from.trim().char_indices() {
+        // Trim surrounding whitespace (e.g. after a comma in
+        // `info, foo=debug`) so that the byte indices below line up
+        // with the string being sliced.
+        let from = from.trim();
+        for (i, c) in from.char_indices() {
             state = match (state, c) {
                 (Start, '[') => Span { span_start: i + 1 },
                 (Start, c) if !['-', ':', '_'].contains(&c) && !c.is_alphanumeric() => {
@@ -886,5 +890,20 @@ mod test {
 
         let dirs = parse_directives(format!("target[{}]=info", invalid_span_name));
         assert_eq!(dirs.len(), 0, "\nparsed: {:#?}", dirs);
+    }
+
+    #[test]
+    fn parse_directives_with_surrounding_whitespace() {
+        // Directives after a comma commonly have a leading space, e.g.
+        // `RUST_LOG=info, foo=debug`.
+        let dirs = parse_directives("info, foo=debug, bar[baz]=warn , qux ");
+        assert_eq!(dirs.len(), 4, "\nparsed: {:#?}", dirs);
+        assert_eq!(dirs[1].target, Some("foo".to_string()));
+        assert_eq!(dirs[1].level, LevelFilter::DEBUG);
+        assert_eq!(dirs[2].target, Some("bar".to_string()));
+        assert_eq!(dirs[2].level, LevelFilter::WARN);
+        assert_eq!(dirs[2].in_span, Some("baz".to_string()));
+        assert_eq!(dirs[3].target, Some("qux".to_string()));
+        assert_eq!(dirs[3].level, LevelFilter::TRACE);
     }
 }
