@@ -115,6 +115,7 @@ use tracing_core::{
 ///   limits targets starting with `tokio` to `debug` or above. The more specific
 ///   `tokio::net` directive limits targets such as `tokio::net::tcp` to `info`
 ///   or above. Reversing the three directives has the same effect.
+/// - A more specific filter cannot have a less verbose level.
 /// - `my_crate[span_a]=trace` will enable all spans and events that:
 ///    - are within the `span_a` span or named `span_a` _if_ `span_a` has the target `my_crate`,
 ///    - at the level `trace` or above.
