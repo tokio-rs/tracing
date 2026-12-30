@@ -41,6 +41,7 @@ use core::{
 };
 use std::thread_local;
 use tracing_core::{
+    callsite::Identifier,
     span,
     subscriber::{Interest, Subscriber},
     Dispatch, Event, Metadata,
@@ -143,9 +144,23 @@ pub(crate) struct FilterState {
     // this changes in tracing-core`, we can make this a `Cell` rather than
     // `RefCell`...
     interest: RefCell<Option<Interest>>,
+    /// The number of per-layer filters that have participated in the current
+    /// `enabled` filtering pass. This must remain available in release builds:
+    /// nested event/span dispatch can occur while a prior pass is still in
+    /// progress, and we need to restore [`FilterState`] correctly when that
+    /// happens.
+    filter_pass: Cell<usize>,
 
     #[cfg(debug_assertions)]
     counters: DebugCounters,
+}
+
+/// Saved per-layer filter state while a nested dispatch runs its own filter
+/// pass.
+#[derive(Clone, Debug)]
+struct FilterSnapshot {
+    enabled: FilterMap,
+    filter_pass: usize,
 }
 
 /// Extra counters added to `FilterState` used only to make debug assertions.
@@ -171,8 +186,22 @@ impl DebugCounters {
     }
 }
 
+/// The result of a callsite `enabled` pass, stashed until the corresponding
+/// event is dispatched. Nested dispatches may mutate the live [`FilterState`];
+/// we restore from this stash in `event_enabled` when the callsites match.
+struct StashedEnabledPass {
+    snapshot: FilterSnapshot,
+    callsite: Identifier,
+}
+
 thread_local! {
     pub(crate) static FILTERING: FilterState = const { FilterState::new() };
+    static FILTER_STACK: RefCell<alloc::vec::Vec<FilterSnapshot>> =
+        const { RefCell::new(alloc::vec::Vec::new()) };
+    static ENABLED_DISPATCH_DEPTH: Cell<usize> = const { Cell::new(0) };
+    static STASHED_ENABLED_PASS: RefCell<Option<StashedEnabledPass>> =
+        const { RefCell::new(None) };
+    static EVENT_DISPATCH_DEPTH: Cell<usize> = const { Cell::new(0) };
 }
 
 /// Extension trait adding [combinators] for combining [`Filter`].
@@ -1099,10 +1128,125 @@ impl FilterState {
         Self {
             enabled: Cell::new(FilterMap::new()),
             interest: RefCell::new(None),
+            filter_pass: Cell::new(0),
 
             #[cfg(debug_assertions)]
             counters: DebugCounters::new(),
         }
+    }
+
+    /// Called at the beginning of a `Dispatch::enabled` call.
+    ///
+    /// If a filter pass is already in progress (e.g. when evaluating an event's
+    /// fields emits another event), save the parent pass's state before running
+    /// the nested pass.
+    pub(crate) fn enter_enabled_dispatch() {
+        ENABLED_DISPATCH_DEPTH.with(|depth| {
+            let current = depth.get();
+            FILTERING.with(|filtering| {
+                if current == 0 && filtering.enabled.get() != FilterMap::new() {
+                    FILTER_STACK.with(|stack| {
+                        stack.borrow_mut().push(FilterSnapshot {
+                            enabled: filtering.enabled.get(),
+                            filter_pass: filtering.filter_pass.get(),
+                        });
+                    });
+                    filtering.enabled.set(FilterMap::new());
+                    filtering.filter_pass.set(0);
+                    #[cfg(debug_assertions)]
+                    filtering.counters.in_filter_pass.set(0);
+                }
+            });
+            depth.set(current + 1);
+        });
+    }
+
+    /// Called at the end of a `Dispatch::enabled` call.
+    pub(crate) fn leave_enabled_dispatch() {
+        ENABLED_DISPATCH_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+
+    /// Stash the current per-layer filter state for a callsite after its
+    /// `enabled` pass completes.
+    pub(crate) fn stash_enabled_pass(metadata: &Metadata<'_>) {
+        FILTERING.with(|filtering| {
+            if filtering.filter_pass.get() > 0 {
+                STASHED_ENABLED_PASS.with(|stash| {
+                    *stash.borrow_mut() = Some(StashedEnabledPass {
+                        snapshot: FilterSnapshot {
+                            enabled: filtering.enabled.get(),
+                            filter_pass: filtering.filter_pass.get(),
+                        },
+                        callsite: metadata.callsite(),
+                    });
+                });
+            }
+        });
+    }
+
+    /// Restore the stashed per-layer filter state for an event, if the event's
+    /// callsite matches the one stored by [`stash_enabled_pass`].
+    ///
+    /// This is only performed for the outermost `event_enabled` call in a dispatch.
+    pub(crate) fn restore_stashed_enabled_pass(event: &Event<'_>) {
+        if EVENT_DISPATCH_DEPTH.with(|depth| depth.get()) != 0 {
+            return;
+        }
+        let callsite = event.metadata().callsite();
+        STASHED_ENABLED_PASS.with(|stash| {
+            if let Some(stashed) = stash.borrow().as_ref() {
+                if stashed.callsite == callsite {
+                    let snapshot = stashed.snapshot.clone();
+                    FILTERING.with(|filtering| {
+                        filtering.enabled.set(snapshot.enabled);
+                        filtering.filter_pass.set(snapshot.filter_pass);
+                        #[cfg(debug_assertions)]
+                        filtering
+                            .counters
+                            .in_filter_pass
+                            .set(snapshot.filter_pass);
+                    });
+                }
+            }
+        });
+    }
+
+    /// Drop the stashed per-layer filter state after dispatching the
+    /// corresponding event.
+    ///
+    /// This is only performed for the outermost `event` call in a dispatch.
+    pub(crate) fn clear_stashed_enabled_pass(event: &Event<'_>) {
+        if EVENT_DISPATCH_DEPTH.with(|depth| depth.get()) != 0 {
+            return;
+        }
+        let callsite = event.metadata().callsite();
+        STASHED_ENABLED_PASS.with(|stash| {
+            let mut stash = stash.borrow_mut();
+            if stash.as_ref().is_some_and(|stashed| stashed.callsite == callsite) {
+                stash.take();
+            }
+        });
+    }
+
+    pub(crate) fn enter_event_dispatch() {
+        EVENT_DISPATCH_DEPTH.with(|depth| depth.set(depth.get() + 1));
+    }
+
+    pub(crate) fn leave_event_dispatch() {
+        EVENT_DISPATCH_DEPTH.with(|depth| depth.set(depth.get().saturating_sub(1)));
+    }
+
+    fn restore_parent_state_if_present(&self) {
+        FILTER_STACK.with(|stack| {
+            if let Some(snapshot) = stack.borrow_mut().pop() {
+                self.enabled.set(snapshot.enabled);
+                self.filter_pass.set(snapshot.filter_pass);
+                #[cfg(debug_assertions)]
+                self.counters
+                    .in_filter_pass
+                    .set(snapshot.filter_pass);
+            }
+        });
     }
 
     fn set(&self, filter: FilterId, enabled: bool) {
@@ -1120,7 +1264,8 @@ impl FilterState {
             )
         }
 
-        self.enabled.set(self.enabled.get().set(filter, enabled))
+        self.enabled.set(self.enabled.get().set(filter, enabled));
+        self.filter_pass.set(self.filter_pass.get() + 1);
     }
 
     fn add_interest(&self, interest: Interest) {
@@ -1164,6 +1309,9 @@ impl FilterState {
                         this.counters.in_filter_pass.set(0);
                     }
                 }
+                if !enabled {
+                    this.filter_pass.set(0);
+                }
                 enabled
             })
             .unwrap_or(true)
@@ -1203,6 +1351,11 @@ impl FilterState {
                 "if we are in a filter pass, we must not be in an interest pass."
             )
         }
+        self.filter_pass
+            .set(self.filter_pass.get().saturating_sub(1));
+        if self.filter_pass.get() == 0 {
+            self.restore_parent_state_if_present();
+        }
     }
 
     /// Run a second filtering pass, e.g. for Layer::event_enabled.
@@ -1223,10 +1376,12 @@ impl FilterState {
         // ignore it ratehr than panicking.
         let _ = FILTERING.try_with(|filtering| {
             filtering.enabled.set(FilterMap::new());
+            filtering.filter_pass.set(0);
 
             #[cfg(debug_assertions)]
             filtering.counters.in_filter_pass.set(0);
         });
+        let _ = FILTER_STACK.try_with(|stack| stack.borrow_mut().clear());
     }
 
     pub(crate) fn take_interest() -> Option<Interest> {
