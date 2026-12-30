@@ -1112,8 +1112,9 @@ where
     }
 
     fn record(&self, id: &Id, values: &span::Record<'_>) {
-        let spans = self.spans.lock().unwrap();
+        // Lock ordering: `expected` -> `spans` -> `current` to prevent ABBA deadlocks.
         let mut expected = self.expected.lock().unwrap();
+        let spans = self.spans.lock().unwrap();
         let span = spans
             .get(id)
             .unwrap_or_else(|| panic!("[{}] no span for ID {:?}", self.name, id));
@@ -1170,6 +1171,7 @@ where
     }
 
     fn record_follows_from(&self, consequence_id: &Id, cause_id: &Id) {
+        let mut expected = self.expected.lock().unwrap();
         let spans = self.spans.lock().unwrap();
         if let Some(consequence_span) = spans.get(consequence_id) {
             if let Some(cause_span) = spans.get(cause_id) {
@@ -1177,7 +1179,7 @@ where
                     "[{}] record_follows_from: {} (id={:?}) follows {} (id={:?})",
                     self.name, consequence_span.name, consequence_id, cause_span.name, cause_id,
                 );
-                match self.expected.lock().unwrap().pop_front() {
+                match expected.pop_front() {
                     None => {}
                     Some(Expect::FollowsFrom {
                         consequence: ref expected_consequence,
@@ -1250,10 +1252,11 @@ where
     }
 
     fn enter(&self, id: &Id) {
+        let mut expected = self.expected.lock().unwrap();
         let spans = self.spans.lock().unwrap();
         if let Some(span) = spans.get(id) {
             println!("[{}] enter: {}; id={:?};", self.name, span.name, id);
-            match self.expected.lock().unwrap().pop_front() {
+            match expected.pop_front() {
                 None => {}
                 Some(Expect::Enter(ref expected_span)) => {
                     expected_span.check(&span.into(), "to enter a span", &self.name);
@@ -1271,12 +1274,13 @@ where
             println!("[{}] exit {:?} while panicking", self.name, id);
             return;
         }
+        let mut expected = self.expected.lock().unwrap();
         let spans = self.spans.lock().unwrap();
         let span = spans
             .get(id)
             .unwrap_or_else(|| panic!("[{}] no span for ID {:?}", self.name, id));
         println!("[{}] exit: {}; id={:?};", self.name, span.name, id);
-        match self.expected.lock().unwrap().pop_front() {
+        match expected.pop_front() {
             None => {}
             Some(Expect::Exit(ref expected_span)) => {
                 expected_span.check(&span.into(), "to exit a span", &self.name);
@@ -1295,6 +1299,7 @@ where
     }
 
     fn clone_span(&self, id: &Id) -> Id {
+        let mut expected = self.expected.lock().unwrap();
         let mut spans = self.spans.lock().unwrap();
         let mut span = spans.get_mut(id);
         match span.as_deref_mut() {
@@ -1313,7 +1318,6 @@ where
             }
         }
 
-        let mut expected = self.expected.lock().unwrap();
         let was_expected = if let Some(Expect::CloneSpan(ref expected_span)) = expected.front() {
             match span {
                 Some(actual_span) => {
@@ -1379,12 +1383,12 @@ where
     }
 
     fn current_span(&self) -> tracing_core::span::Current {
-        let stack = self.current.lock().unwrap();
-        match stack.last() {
+        let id = self.current.lock().unwrap().last().cloned();
+        match id {
             Some(id) => {
                 let spans = self.spans.lock().unwrap();
-                let state = spans.get(id).expect("state for current span");
-                tracing_core::span::Current::new(id.clone(), state.meta)
+                let state = spans.get(&id).expect("state for current span");
+                tracing_core::span::Current::new(id, state.meta)
             }
             None => tracing_core::span::Current::none(),
         }
