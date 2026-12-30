@@ -13,6 +13,30 @@ fn repro_2294() {
     let i = 42;
 }
 
+// Clippy must still lint the body of an instrumented function
+// (https://github.com/tokio-rs/tracing/issues/3597). Without Clippy, the
+// expectations are not checked.
+#[expect(clippy::print_stdout)]
+#[allow(dead_code)]
+#[instrument]
+fn repro_3597() {
+    println!("hello");
+}
+
+#[expect(clippy::print_stdout)]
+#[allow(dead_code)]
+#[instrument]
+async fn repro_3597_async() {
+    println!("hello");
+}
+
+// The braces that `#[instrument]` adds must not be reported as unused.
+#[deny(unused_braces)]
+#[allow(dead_code)]
+#[rustfmt::skip]
+#[instrument]
+fn single_line_body(x: u8) -> u8 { x }
+
 #[test]
 fn override_everything() {
     #[instrument(target = "my_target", level = "debug")]
