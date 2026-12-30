@@ -19,7 +19,7 @@
 //! you! If you open up multiple terminals with `netcat` instances connected
 //! to the same address you should be able to see them all make progress simultaneously.
 //!
-//! [echo-example]: https://github.com/tokio-rs/tokio/blob/master/tokio/examples/echo.rs
+//! [echo-example]: https://github.com/tokio-rs/tokio/blob/master/examples/echo-tcp.rs
 
 #![warn(rust_2018_idioms)]
 
