@@ -857,6 +857,30 @@ fn explicit_child() {
 
 #[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
 #[test]
+fn entering_explicit_child_does_not_enter_parent() {
+    let (subscriber, handle) = subscriber::mock()
+        .new_span(expect::span().named("parent"))
+        .new_span(
+            expect::span()
+                .named("child")
+                .with_ancestry(expect::has_explicit_parent("parent")),
+        )
+        .enter(expect::span().named("child"))
+        .exit(expect::span().named("child"))
+        .only()
+        .run_with_handle();
+
+    with_default(subscriber, || {
+        let parent = tracing::span!(Level::TRACE, "parent");
+        let child = tracing::span!(parent: &parent, Level::TRACE, "child");
+        child.in_scope(|| {});
+    });
+
+    handle.assert_finished();
+}
+
+#[cfg_attr(target_arch = "wasm32", wasm_bindgen_test::wasm_bindgen_test)]
+#[test]
 fn explicit_child_at_levels() {
     let (subscriber, handle) = subscriber::mock()
         .new_span(expect::span().named("foo"))
