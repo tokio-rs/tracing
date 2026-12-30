@@ -8,7 +8,7 @@
 
 use crate::{
     filter::{
-        directive::{DirectiveSet, ParseError, StaticDirective},
+        directive::{split_directives, DirectiveSet, ParseError, StaticDirective},
         LevelFilter,
     },
     layer,
@@ -428,7 +428,7 @@ where
 impl FromStr for Targets {
     type Err = ParseError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        s.split(',')
+        split_directives(s)
             .map(StaticDirective::from_str)
             .collect::<Result<_, _>>()
             .map(Self)

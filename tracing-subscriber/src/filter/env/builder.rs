@@ -2,6 +2,7 @@ use super::{
     directive::{self, Directive},
     EnvFilter, FromEnvError,
 };
+use crate::filter::directive::split_directives;
 use crate::sync::RwLock;
 use alloc::{
     format,
@@ -144,9 +145,7 @@ impl Builder {
     ///
     /// [default directive]: Self::with_default_directive
     pub fn parse_lossy<S: AsRef<str>>(&self, dirs: S) -> EnvFilter {
-        let directives = dirs
-            .as_ref()
-            .split(',')
+        let directives = split_directives(dirs.as_ref())
             .filter(|s| !s.is_empty())
             .filter_map(|s| match Directive::parse(s, self.regex) {
                 Ok(d) => Some(d),
@@ -170,8 +169,7 @@ impl Builder {
         if dirs.is_empty() {
             return Ok(self.from_directives(std::iter::empty()));
         }
-        let directives = dirs
-            .split(',')
+        let directives = split_directives(dirs)
             .filter(|s| !s.is_empty())
             .map(|s| Directive::parse(s, self.regex))
             .collect::<Result<Vec<_>, _>>()?;

@@ -967,12 +967,12 @@ mod tests {
             None,
             None,
             None,
-            FieldSet::new(&["field"], identify_callsite!(&Cs)),
+            FieldSet::new(&["field", "field2"], identify_callsite!(&Cs)),
             Kind::SPAN,
         );
 
         let interest = filter.register_callsite(META);
-        assert!(interest.is_never());
+        assert!(interest.is_always());
     }
 
     #[test]
