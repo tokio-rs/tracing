@@ -99,6 +99,21 @@
 //!   by analysis and viewing tools. The JSON output is not optimized for human
 //!   readability. See [here](format::Json#example-output) for sample output.
 //!
+//! To enable pretty output, call `.pretty()` on the subscriber builder.
+//! This requires the `ansi` feature, which is enabled by default.
+//!
+//! ```
+//! # #[cfg(feature = "ansi")]
+//! tracing_subscriber::fmt().pretty().init();
+//! ```
+//!
+//! Use `.compact()` for compact output or `.json()` for JSON (requires the
+//! `json` feature). The same methods are available on
+//! [`fmt::layer()`](crate::fmt::layer()).
+//! These methods configure both the event and field formatters. Passing
+//! `Pretty::default()` directly to `event_format` fails because `Pretty`
+//! formats fields and does not implement [`FormatEvent`].
+//!
 //! ### Customizing Formatters
 //!
 //! The formatting of log lines for spans and events is controlled by two
