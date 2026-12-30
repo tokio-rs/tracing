@@ -138,15 +138,14 @@ impl Directive {
             Complete,
         }
 
+        let is_valid_target_char = |c: char| c.is_alphanumeric() || matches!(c, '-' | ':' | '_');
+
         use ParseState::*;
         let mut state = Start;
         for (i, c) in from.trim().char_indices() {
             state = match (state, c) {
                 (Start, '[') => Span { span_start: i + 1 },
-                (Start, c) if !['-', ':', '_'].contains(&c) && !c.is_alphanumeric() => {
-                    return Err(ParseError::new())
-                }
-                (Start, _) => LevelOrTarget { start: i },
+                (Start, c) if is_valid_target_char(c) => LevelOrTarget { start: i },
                 (LevelOrTarget { start }, '=') => {
                     cur.target = Some(from[start..i].to_owned());
                     Level { level_start: i + 1 }
@@ -168,7 +167,7 @@ impl Directive {
                     cur.target = target;
                     Complete
                 }
-                (state @ LevelOrTarget { .. }, _) => state,
+                (state @ LevelOrTarget { .. }, c) if is_valid_target_char(c) => state,
                 (Target, '=') => Level { level_start: i + 1 },
                 (Span { span_start }, ']') => {
                     cur.in_span = Some(from[span_start..i].to_owned());
@@ -886,5 +885,27 @@ mod test {
 
         let dirs = parse_directives(format!("target[{}]=info", invalid_span_name));
         assert_eq!(dirs.len(), 0, "\nparsed: {:#?}", dirs);
+    }
+
+    #[test]
+    fn parse_directives_with_invalid_target_chars() {
+        // Reproduces https://github.com/tokio-rs/tracing/issues/3371
+        for invalid in [
+            "invalid123.&/?",
+            "not-'a'-filter",
+            "target.name=info",
+            "target/name=debug",
+            "target name=warn",
+            "target!name[span]=info",
+            "target]",
+            "target{field}",
+            ".leading_dot",
+        ] {
+            assert!(
+                invalid.parse::<Directive>().is_err(),
+                "expected directive {:?} to fail parsing",
+                invalid
+            );
+        }
     }
 }
