@@ -39,6 +39,7 @@ impl Subscriber for NopSubscriber {
 fn run_all_reload_test() {
     reload_handle();
     reload_filter();
+    reload_filter_forwards_event_enabled();
 }
 
 fn reload_handle() {
@@ -159,4 +160,38 @@ fn reload_filter() {
         assert_eq!(FILTER1_CALLS.load(Ordering::SeqCst), 1);
         assert_eq!(FILTER2_CALLS.load(Ordering::SeqCst), 1);
     })
+}
+
+fn reload_filter_forwards_event_enabled() {
+    struct Veto;
+
+    impl<S: Subscriber> layer::Filter<S> for Veto {
+        fn enabled(&self, _: &Metadata<'_>, _: &layer::Context<'_, S>) -> bool {
+            true
+        }
+
+        fn callsite_enabled(&self, _: &'static Metadata<'static>) -> Interest {
+            Interest::sometimes()
+        }
+
+        fn event_enabled(&self, _: &Event<'_>, _: &layer::Context<'_, S>) -> bool {
+            false
+        }
+    }
+
+    struct Count(std::sync::Arc<AtomicUsize>);
+
+    impl<S: Subscriber> tracing_subscriber::Layer<S> for Count {
+        fn on_event(&self, _: &Event<'_>, _: layer::Context<'_, S>) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
+
+    let (filter, _handle) = Layer::new(Veto);
+    let hits = std::sync::Arc::new(AtomicUsize::new(0));
+    let subscriber = tracing_subscriber::registry().with(Count(hits.clone()).with_filter(filter));
+
+    tracing::subscriber::with_default(subscriber, || event());
+
+    assert_eq!(hits.load(Ordering::SeqCst), 0);
 }
