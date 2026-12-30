@@ -32,6 +32,7 @@ use std::{
     fs::{self, File, OpenOptions},
     io::{self, Write},
     path::{Path, PathBuf},
+    str::FromStr,
     sync::atomic::{AtomicUsize, Ordering},
     time::SystemTime,
 };
@@ -532,6 +533,19 @@ pub fn never(directory: impl AsRef<Path>, file_name: impl AsRef<Path>) -> Rollin
 /// let rotation = tracing_appender::rolling::Rotation::NEVER;
 /// # }
 /// ```
+///
+/// ### Parsing a Rotation
+///
+/// A `Rotation` can also be parsed from a string, which is handy when the
+/// rotation comes from a config file or an environment variable. The accepted
+/// values are `"minutely"`, `"hourly"`, `"daily"`, `"weekly"` and `"never"`,
+/// matched without regard to ASCII case.
+///
+/// ```rust
+/// use tracing_appender::rolling::Rotation;
+/// let rotation: Rotation = "daily".parse().unwrap();
+/// assert_eq!(rotation, Rotation::DAILY);
+/// ```
 #[derive(Clone, Eq, PartialEq, Debug)]
 pub struct Rotation(RotationKind);
 
@@ -618,6 +632,30 @@ impl Rotation {
         }
         .expect("Unable to create a formatter; this is a bug in tracing-appender")
     }
+}
+
+impl FromStr for Rotation {
+    type Err = ParseRotationError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        match s {
+            s if s.eq_ignore_ascii_case("minutely") => Ok(Rotation::MINUTELY),
+            s if s.eq_ignore_ascii_case("hourly") => Ok(Rotation::HOURLY),
+            s if s.eq_ignore_ascii_case("daily") => Ok(Rotation::DAILY),
+            s if s.eq_ignore_ascii_case("weekly") => Ok(Rotation::WEEKLY),
+            s if s.eq_ignore_ascii_case("never") => Ok(Rotation::NEVER),
+            _ => Err(ParseRotationError { _p: () }),
+        }
+    }
+}
+
+/// Returned if parsing a [`Rotation`] from a string fails.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "error parsing rotation: expected one of \"minutely\", \"hourly\", \"daily\", \"weekly\", or \"never\""
+)]
+pub struct ParseRotationError {
+    _p: (),
 }
 
 // === impl RollingWriter ===
@@ -953,6 +991,27 @@ mod test {
     #[test]
     fn write_never_log() {
         test_appender(Rotation::NEVER, "never.log");
+    }
+
+    #[test]
+    fn rotation_from_str() {
+        let cases = [
+            ("minutely", Rotation::MINUTELY),
+            ("hourly", Rotation::HOURLY),
+            ("daily", Rotation::DAILY),
+            ("weekly", Rotation::WEEKLY),
+            ("never", Rotation::NEVER),
+            ("DAILY", Rotation::DAILY),
+            ("Weekly", Rotation::WEEKLY),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(input.parse::<Rotation>().unwrap(), expected, "{:?}", input);
+        }
+
+        for input in ["", "day", "dailyy", " daily", "daily ", "yearly"] {
+            let err = input.parse::<Rotation>().unwrap_err();
+            assert!(err.to_string().contains("\"never\""), "{:?}", input);
+        }
     }
 
     #[test]
