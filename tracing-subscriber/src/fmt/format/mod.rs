@@ -12,9 +12,9 @@
 //!   [here](Full#example-output) for sample output.
 //!
 //! * [`Compact`]: A variant of the default formatter, optimized for
-//!   short line lengths. Fields from the current span context are appended to
-//!   the fields of the formatted event, and span names are not shown; the
-//!   verbosity level is abbreviated to a single character. See
+//!   short line lengths. Span names are displayed before the event data, while
+//!   fields from the event's span context are appended after the event's fields.
+//!   The full level name and target are shown by default. See
 //!   [here](Compact#example-output) for sample output.
 //!
 //! * [`Pretty`]: Emits excessively pretty, multi-line logs, optimized
@@ -326,11 +326,11 @@ pub struct FieldFnVisitor<'a, F> {
 }
 /// Marker for [`Format`] that indicates that the compact log format should be used.
 ///
-/// The compact format includes fields from all currently entered spans, after
-/// the event's fields. Span fields are ordered (but not grouped) by
-/// span, and span names are not shown. A more compact representation of the
-/// event's [`Level`] is used, and additional information—such as the event's
-/// target—is disabled by default.
+/// The compact format displays span names before the event data. Fields from
+/// the event's span context are appended after the event's fields, ordered from
+/// the root span to the innermost span without grouping the fields by span.
+/// The full event [`Level`] name and target are shown by default. Use
+/// [`Format::with_level`] or [`Format::with_target`] to omit either of them.
 ///
 /// # Example Output
 ///
