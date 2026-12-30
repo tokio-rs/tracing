@@ -302,7 +302,9 @@ impl Serialize for SerializeEvent<'_> {
     where
         S: Serializer,
     {
-        let mut serializer = serializer.serialize_struct("Event", 2)?;
+        let mut fields = FieldCounter(0);
+        self.0.record(&mut fields);
+        let mut serializer = serializer.serialize_struct("Event", 1 + fields.0)?;
         serializer.serialize_field("metadata", &SerializeMetadata(self.0.metadata()))?;
         let mut visitor = SerdeStructVisitor {
             serializer,
@@ -322,7 +324,9 @@ impl Serialize for SerializeAttributes<'_> {
     where
         S: Serializer,
     {
-        let mut serializer = serializer.serialize_struct("Attributes", 3)?;
+        let mut fields = FieldCounter(0);
+        self.0.record(&mut fields);
+        let mut serializer = serializer.serialize_struct("Attributes", 3 + fields.0)?;
         serializer.serialize_field("metadata", &SerializeMetadata(self.0.metadata()))?;
         serializer.serialize_field("parent", &self.0.parent().map(SerializeId))?;
         serializer.serialize_field("is_root", &self.0.is_root())?;
@@ -473,6 +477,16 @@ impl Serialize for SerializeErrorSources<'_> {
             current = error.source();
         }
         sources.end()
+    }
+}
+
+/// Counts the fields that have values, as `serialize_struct` needs the total up
+/// front.
+struct FieldCounter(usize);
+
+impl Visit for FieldCounter {
+    fn record_debug(&mut self, _: &Field, _: &dyn fmt::Debug) {
+        self.0 += 1;
     }
 }
 

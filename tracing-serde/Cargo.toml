@@ -27,6 +27,8 @@ tracing-core = { path = "../tracing-core", version = "0.1.28"}
 
 [dev-dependencies]
 serde_json = "1"
+rmp-serde = "1.1"
+tracing = { path = "../tracing", version = "0.1.45" }
 
 [target.'cfg(tracing_unstable)'.dependencies]
 valuable_crate = { package = "valuable", version = "0.1.0", optional = true, default-features = false }
