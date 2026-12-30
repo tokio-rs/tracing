@@ -1878,6 +1878,12 @@ feature! {
             }
         }
 
+        fn on_id_change(&self, old: &span::Id, new: &span::Id, ctx: Context<'_, S>) {
+            for l in self {
+                l.on_id_change(old, new, ctx.clone());
+            }
+        }
+
         #[doc(hidden)]
         unsafe fn downcast_raw(&self, id: TypeId) -> Option<*const ()> {
             // If downcasting to `Self`, return a pointer to `self`.
