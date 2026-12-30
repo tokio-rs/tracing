@@ -1115,7 +1115,7 @@ impl ValueSet<'_> {
             Values::Explicit(values) => values
                 .iter()
                 .any(|(key, val)| *key == field && val.is_some()),
-            Values::All(values) => values[field.i].is_some(),
+            Values::All(values) => values.get(field.i).map_or(false, Option::is_some),
         }
     }
 
@@ -1240,6 +1240,19 @@ mod test {
         assert_eq!(bar.index(), 1);
         let baz = fields.field("baz").unwrap();
         assert_eq!(baz.index(), 2);
+    }
+
+    #[test]
+    fn value_set_does_not_contain_fields_of_a_larger_field_set() {
+        let fields = TEST_META_1.fields();
+        let subset = FieldSet {
+            names: &["foo", "bar"],
+            callsite: fields.callsite(),
+        };
+        let valueset = subset.value_set_all(&[Some(&1 as &dyn Value), None]);
+
+        assert!(valueset.contains(&subset.field("foo").unwrap()));
+        assert!(!valueset.contains(&fields.field("baz").unwrap()));
     }
 
     #[test]
