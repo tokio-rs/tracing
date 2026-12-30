@@ -331,7 +331,17 @@ where
 
     #[inline]
     fn event_enabled(&self, event: &tracing_core::Event<'_>, cx: &Context<'_, S>) -> bool {
-        self.a.event_enabled(event, cx) || self.b.event_enabled(event, cx)
+        match (
+            self.a.event_enabled(event, cx),
+            self.b.event_enabled(event, cx),
+        ) {
+            (true, true) => true,
+            (false, false) => false,
+            // `event_enabled` defaults to `true`, so it only counts for a
+            // filter whose `enabled` also accepts the event.
+            (true, false) => self.a.enabled(event.metadata(), cx),
+            (false, true) => self.b.enabled(event.metadata(), cx),
+        }
     }
 
     #[inline]
