@@ -114,6 +114,8 @@ use tracing_core::{Interest, Level, Metadata, Subscriber};
 /// [global filter][global]:
 ///
 /// ```rust
+/// # #[cfg(all(feature = "json", feature = "registry"))]
+/// # {
 /// use tracing_subscriber::{
 ///     fmt,
 ///     filter::{Targets, LevelFilter},
@@ -157,6 +159,7 @@ use tracing_core::{Interest, Level, Metadata, Subscriber};
 ///             .with_target("third_crate", Level::DEBUG)
 ///     ).init();
 /// # Ok(()) }
+/// # }
 ///```
 ///
 /// [target]: tracing_core::Metadata::target

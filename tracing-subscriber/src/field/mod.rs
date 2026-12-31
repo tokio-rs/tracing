@@ -11,6 +11,9 @@ use tracing_core::{
 pub mod debug;
 pub mod delimited;
 pub mod display;
+#[cfg(feature = "alloc")]
+#[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+pub mod truncated;
 
 /// Creates new [visitors].
 ///
@@ -152,6 +155,34 @@ where
         Self::Visitor: VisitFmt,
     {
         delimited::Delimited::new(delimiter, self)
+    }
+
+    /// Wraps `self` so that formatted field values longer than `max_len`
+    /// characters are truncated.
+    ///
+    /// When a field's formatted value exceeds `max_len` characters, the value
+    /// is truncated to `max_len` characters and `...` is appended. This can be
+    /// used to prevent long field values (such as large request bodies or
+    /// deeply nested structures) from making log output difficult to read.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// # #[cfg(feature = "fmt")]
+    /// # {
+    /// use tracing_subscriber::field::MakeExt;
+    /// use tracing_subscriber::fmt::format;
+    ///
+    /// let _fields = format::debug_fn(|writer, field, value| {
+    ///     write!(writer, "{}={:?}", field, value)
+    /// })
+    /// .truncated(32);
+    /// # }
+    /// ```
+    #[cfg(feature = "alloc")]
+    #[cfg_attr(docsrs, doc(cfg(feature = "alloc")))]
+    fn truncated(self, max_len: usize) -> truncated::Truncated<Self> {
+        truncated::Truncated::new(self, max_len)
     }
 }
 
