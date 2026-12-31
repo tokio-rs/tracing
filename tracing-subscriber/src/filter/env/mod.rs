@@ -484,9 +484,12 @@ impl EnvFilter {
         if !self.regex {
             directive.deregexify();
         }
+        // A directive naming only fields is both static and dynamic, as in
+        // `Directive::make_tables`.
         if let Some(stat) = directive.to_static() {
             self.statics.add(stat)
-        } else {
+        }
+        if directive.is_dynamic() {
             self.has_dynamics = true;
             self.dynamics.add(directive);
         }
@@ -802,7 +805,8 @@ impl fmt::Display for EnvFilter {
             false
         };
 
-        let mut dynamics = self.dynamics.iter();
+        // Dynamic directives that are also static have been written already.
+        let mut dynamics = self.dynamics.iter().filter(|d| d.to_static().is_none());
         if let Some(next) = dynamics.next() {
             if wrote_statics {
                 f.write_str(",")?;
