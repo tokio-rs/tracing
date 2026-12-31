@@ -181,6 +181,8 @@
 //! example:
 //!
 //! ```
+//! # #[cfg(all(feature = "json", feature = "registry"))]
+//! # {
 //! # fn docs() -> Result<(), Box<dyn std::error::Error + 'static>> {
 //! # struct Config {
 //! #    is_prod: bool,
@@ -212,6 +214,7 @@
 //! tracing::subscriber::set_global_default(subscriber)
 //!    .expect("Unable to set global subscriber");
 //! # Ok(()) }
+//! # }
 //! ```
 //!
 //! If a [`Layer`] may be one of several different types, note that [`Box<dyn
@@ -304,6 +307,8 @@
 //! be used. For example:
 //!
 //! ```
+//! # #[cfg(all(feature = "json", feature = "registry"))]
+//! # {
 //! use tracing_subscriber::{filter::LevelFilter, Layer, prelude::*};
 //! use std::fs::File;
 //! # fn main() -> Result<(), Box<dyn std::error::Error>> {
@@ -362,6 +367,7 @@
 //!     .with(layers)
 //!     .init();
 //!# Ok(()) }
+//! # }
 //! ```
 //!
 //! Finally, if the number of layers _changes_ at runtime, a `Vec` of
@@ -1190,6 +1196,8 @@ where
     /// layer's type, so this code *does* compile:
     ///
     /// ```
+    /// # #[cfg(all(feature = "json", feature = "env-filter", feature = "registry"))]
+    /// # {
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// # use tracing_subscriber::{Layer, filter::LevelFilter, prelude::*};
     /// # use std::{path::PathBuf, fs::File, io};
@@ -1230,6 +1238,7 @@ where
     ///     .with(log_layer)
     ///     .init();
     /// # Ok(()) }
+    /// # }
     /// ```
     #[cfg(any(feature = "alloc", feature = "std"))]
     #[cfg_attr(docsrs, doc(cfg(any(feature = "alloc", feature = "std"))))]
