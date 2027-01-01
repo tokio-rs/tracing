@@ -259,6 +259,21 @@ fn parse_empty_string_no_default_directive() {
 }
 
 #[test]
+fn float_field_filter_survives_display_roundtrip() {
+    let filter = EnvFilter::try_new("[job{progress=1.0}]=debug").unwrap();
+    let reloaded = EnvFilter::try_new(filter.to_string()).unwrap();
+
+    with_default(Registry::default().with(reloaded), || {
+        {
+            let _span = tracing::info_span!("job", progress = 1.0_f64).entered();
+            assert!(tracing::enabled!(Level::DEBUG));
+        }
+        let _span = tracing::info_span!("job", progress = 1_u64).entered();
+        assert!(!tracing::enabled!(Level::DEBUG));
+    });
+}
+
+#[test]
 fn parse_empty_string_with_default_directive() {
     let filter = EnvFilter::builder()
         .with_default_directive(LevelFilter::INFO.into())
