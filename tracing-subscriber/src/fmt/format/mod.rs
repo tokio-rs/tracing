@@ -1040,7 +1040,7 @@ where
                 seen = true;
 
                 let ext = span.extensions();
-                if let Some(fields) = &ext.get::<FormattedFields<N>>() {
+                if let Some(fields) = FormattedFields::<N>::for_writer(&ext, &writer) {
                     if !fields.is_empty() {
                         write!(writer, "{}{}{}", bold.paint("{"), fields, bold.paint("}"))?;
                     }
@@ -1221,7 +1221,7 @@ where
             .flat_map(crate::registry::Scope::from_root)
         {
             let exts = span.extensions();
-            if let Some(fields) = exts.get::<FormattedFields<N>>() {
+            if let Some(fields) = FormattedFields::<N>::for_writer(&exts, &writer) {
                 if !fields.is_empty() {
                     write!(writer, " {}", dimmed.paint(&fields.fields))?;
                 }
