@@ -144,11 +144,17 @@ where
     }
 
     fn event_enabled(&self, event: &Event<'_>) -> bool {
-        if self.layer.event_enabled(event, self.ctx()) {
-            // if the outer layer enables the event, ask the inner subscriber.
-            self.inner.event_enabled(event)
+        if self.layer.event_enabled(event, self.ctx()) && self.inner.event_enabled(event) {
+            true
         } else {
-            // otherwise, the event is disabled by this layer
+            // Otherwise, the event is disabled by this layer or the inner subscriber.
+
+            // If per-layer filters are in use, clear the current per-layer
+            // filter `enabled` state so it does not leak into subsequent events
+            // when `Subscriber::event` is skipped.
+            #[cfg(feature = "registry")]
+            filter::FilterState::clear_enabled();
+
             false
         }
     }
